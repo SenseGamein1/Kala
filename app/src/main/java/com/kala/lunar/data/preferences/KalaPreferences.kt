@@ -1,0 +1,189 @@
+package com.kala.lunar.data.preferences
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.kala.lunar.domain.model.AiProvider
+import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.security.MessageDigest
+import javax.inject.Inject
+import javax.inject.Singleton
+
+private val Context.kalaDataStore: DataStore<Preferences> by preferencesDataStore(name = "kala_prefs")
+
+enum class DecoyAlias(
+    val aliasClassName: String,
+    val title: String,
+    val subtitle: String
+) {
+    KALA("com.kala.lunar.LauncherKala", "Kalā", "Crescent moon & pearl"),
+    TITHI("com.kala.lunar.LauncherTithi", "Tithi", "Minimal lunar calendar"),
+    ALMANAC("com.kala.lunar.LauncherAlmanac", "Almanac", "Compass star guide"),
+    SKYNOTES("com.kala.lunar.LauncherSkyNotes", "SkyNotes", "Constellation journal")
+}
+
+data class KalaSettings(
+    val cloudAiEnabled: Boolean = false,
+    val aiProvider: AiProvider = AiProvider.GEMINI,
+    val geminiApiKey: String = "",
+    val openRouterApiKey: String = "",
+    val aiModelId: String = AiProvider.GEMINI.defaultModel,
+    val activeAlias: DecoyAlias = DecoyAlias.KALA,
+    val notificationsEnabled: Boolean = true,
+    val ultraDiscreetNotifications: Boolean = true,
+    val customNotificationText: String = "",
+    val notificationHour: Int = 20,
+    val biometricLockEnabled: Boolean = false,
+    val pinHash: String = "",
+    val flagSecureEnabled: Boolean = false,
+    val showChandraKalaCard: Boolean = true,
+    val driveBackupEnabled: Boolean = false,
+    val driveAccountEmail: String = "",
+    val driveWifiOnly: Boolean = true,
+    val lastBackupEpochMs: Long = 0L,
+    val lastBackupStatus: String = "Not synced yet",
+    val onboardingCompleted: Boolean = false
+)
+
+@Singleton
+class KalaPreferences @Inject constructor(
+    @ApplicationContext private val context: Context
+) {
+    private object Keys {
+        val CLOUD_AI_ENABLED = booleanPreferencesKey("cloud_ai_enabled")
+        val AI_PROVIDER = stringPreferencesKey("ai_provider")
+        val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val OPENROUTER_API_KEY = stringPreferencesKey("openrouter_api_key")
+        val AI_MODEL_ID = stringPreferencesKey("ai_model_id")
+        val ACTIVE_ALIAS = stringPreferencesKey("active_alias")
+        val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
+        val ULTRA_DISCREET_NOTIF = booleanPreferencesKey("ultra_discreet_notif")
+        val CUSTOM_NOTIF_TEXT = stringPreferencesKey("custom_notif_text")
+        val NOTIF_HOUR = intPreferencesKey("notif_hour")
+        val BIOMETRIC_LOCK = booleanPreferencesKey("biometric_lock")
+        val PIN_HASH = stringPreferencesKey("pin_hash")
+        val FLAG_SECURE = booleanPreferencesKey("flag_secure")
+        val SHOW_CHANDRA_KALA = booleanPreferencesKey("show_chandra_kala")
+        val DRIVE_BACKUP_ENABLED = booleanPreferencesKey("drive_backup_enabled")
+        val DRIVE_ACCOUNT_EMAIL = stringPreferencesKey("drive_account_email")
+        val DRIVE_WIFI_ONLY = booleanPreferencesKey("drive_wifi_only")
+        val LAST_BACKUP_MS = longPreferencesKey("last_backup_ms")
+        val LAST_BACKUP_STATUS = stringPreferencesKey("last_backup_status")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+    }
+
+    val settingsFlow: Flow<KalaSettings> = context.kalaDataStore.data.map { p ->
+        val provider = runCatching {
+            AiProvider.valueOf(p[Keys.AI_PROVIDER] ?: AiProvider.GEMINI.name)
+        }.getOrDefault(AiProvider.GEMINI)
+        val alias = runCatching {
+            DecoyAlias.valueOf(p[Keys.ACTIVE_ALIAS] ?: DecoyAlias.KALA.name)
+        }.getOrDefault(DecoyAlias.KALA)
+
+        KalaSettings(
+            cloudAiEnabled = p[Keys.CLOUD_AI_ENABLED] ?: false,
+            aiProvider = provider,
+            geminiApiKey = p[Keys.GEMINI_API_KEY] ?: "",
+            openRouterApiKey = p[Keys.OPENROUTER_API_KEY] ?: "",
+            aiModelId = p[Keys.AI_MODEL_ID] ?: provider.defaultModel,
+            activeAlias = alias,
+            notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
+            ultraDiscreetNotifications = p[Keys.ULTRA_DISCREET_NOTIF] ?: true,
+            customNotificationText = p[Keys.CUSTOM_NOTIF_TEXT] ?: "",
+            notificationHour = p[Keys.NOTIF_HOUR] ?: 20,
+            biometricLockEnabled = p[Keys.BIOMETRIC_LOCK] ?: false,
+            pinHash = p[Keys.PIN_HASH] ?: "",
+            flagSecureEnabled = p[Keys.FLAG_SECURE] ?: false,
+            showChandraKalaCard = p[Keys.SHOW_CHANDRA_KALA] ?: true,
+            driveBackupEnabled = p[Keys.DRIVE_BACKUP_ENABLED] ?: false,
+            driveAccountEmail = p[Keys.DRIVE_ACCOUNT_EMAIL] ?: "",
+            driveWifiOnly = p[Keys.DRIVE_WIFI_ONLY] ?: true,
+            lastBackupEpochMs = p[Keys.LAST_BACKUP_MS] ?: 0L,
+            lastBackupStatus = p[Keys.LAST_BACKUP_STATUS] ?: "Not synced yet",
+            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false
+        )
+    }
+
+    suspend fun updateAiConfig(
+        enabled: Boolean,
+        provider: AiProvider,
+        geminiKey: String,
+        openRouterKey: String,
+        modelId: String
+    ) {
+        context.kalaDataStore.edit { p ->
+            p[Keys.CLOUD_AI_ENABLED] = enabled
+            p[Keys.AI_PROVIDER] = provider.name
+            p[Keys.GEMINI_API_KEY] = geminiKey.trim()
+            p[Keys.OPENROUTER_API_KEY] = openRouterKey.trim()
+            p[Keys.AI_MODEL_ID] = modelId.trim().ifBlank { provider.defaultModel }
+        }
+    }
+
+    suspend fun setActiveAlias(alias: DecoyAlias) {
+        context.kalaDataStore.edit { it[Keys.ACTIVE_ALIAS] = alias.name }
+    }
+
+    suspend fun updateNotifications(enabled: Boolean, ultraDiscreet: Boolean, customText: String) {
+        context.kalaDataStore.edit { p ->
+            p[Keys.NOTIFICATIONS_ENABLED] = enabled
+            p[Keys.ULTRA_DISCREET_NOTIF] = ultraDiscreet
+            p[Keys.CUSTOM_NOTIF_TEXT] = customText
+        }
+    }
+
+    suspend fun setBiometricLock(enabled: Boolean) {
+        context.kalaDataStore.edit { it[Keys.BIOMETRIC_LOCK] = enabled }
+    }
+
+    suspend fun setPin(pin: String) {
+        context.kalaDataStore.edit { p ->
+            p[Keys.PIN_HASH] = if (pin.isBlank()) "" else hashPin(pin)
+        }
+    }
+
+    suspend fun setFlagSecure(enabled: Boolean) {
+        context.kalaDataStore.edit { it[Keys.FLAG_SECURE] = enabled }
+    }
+
+    suspend fun setShowChandraKalaCard(show: Boolean) {
+        context.kalaDataStore.edit { it[Keys.SHOW_CHANDRA_KALA] = show }
+    }
+
+    suspend fun updateDriveConfig(enabled: Boolean, email: String, wifiOnly: Boolean) {
+        context.kalaDataStore.edit { p ->
+            p[Keys.DRIVE_BACKUP_ENABLED] = enabled
+            p[Keys.DRIVE_ACCOUNT_EMAIL] = email
+            p[Keys.DRIVE_WIFI_ONLY] = wifiOnly
+        }
+    }
+
+    suspend fun recordBackupResult(timestampMs: Long, status: String) {
+        context.kalaDataStore.edit { p ->
+            if (timestampMs > 0L) p[Keys.LAST_BACKUP_MS] = timestampMs
+            p[Keys.LAST_BACKUP_STATUS] = status
+        }
+    }
+
+    suspend fun setOnboardingCompleted(completed: Boolean) {
+        context.kalaDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    fun verifyPin(rawPin: String, storedHash: String): Boolean {
+        if (storedHash.isBlank()) return false
+        return hashPin(rawPin) == storedHash
+    }
+
+    private fun hashPin(pin: String): String {
+        val bytes = MessageDigest.getInstance("SHA-256").digest("kala:$pin".toByteArray())
+        return bytes.joinToString("") { "%02x".format(it) }
+    }
+}

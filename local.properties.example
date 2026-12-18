@@ -1,0 +1,11 @@
+# Copy to local.properties and fill in your paths/keys
+sdk.dir=/path/to/Android/Sdk
+
+# Optional: Google Cloud OAuth 2.0 Web Client ID for Google Drive auto-backup
+GOOGLE_WEB_CLIENT_ID=
+
+# Optional: Release APK signing configuration
+KALA_RELEASE_STORE_FILE=
+KALA_RELEASE_STORE_PASSWORD=
+KALA_RELEASE_KEY_ALIAS=
+KALA_RELEASE_KEY_PASSWORD=

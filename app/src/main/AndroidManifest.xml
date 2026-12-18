@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
+    <application
+        android:name=".KalaApplication"
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher_kala"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher_kala"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.Kala"
+        tools:targetApi="35">
+
+        <provider
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            android:exported="false"
+            tools:node="merge">
+            <meta-data
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
+        </provider>
+
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.fileprovider"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/file_paths" />
+        </provider>
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTop"
+            android:theme="@style/Theme.Kala"
+            android:windowSoftInputMode="adjustResize" />
+
+        <!-- Primary & Decoy Launcher Aliases -->
+        <activity-alias
+            android:name=".LauncherKala"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_kala"
+            android:label="@string/alias_kala"
+            android:roundIcon="@mipmap/ic_launcher_kala"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherTithi"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_tithi"
+            android:label="@string/alias_tithi"
+            android:roundIcon="@mipmap/ic_launcher_tithi"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherAlmanac"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_almanac"
+            android:label="@string/alias_almanac"
+            android:roundIcon="@mipmap/ic_launcher_almanac"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".LauncherSkyNotes"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_skynotes"
+            android:label="@string/alias_skynotes"
+            android:roundIcon="@mipmap/ic_launcher_skynotes"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <receiver
+            android:name=".widget.LunarGlanceWidgetReceiver"
+            android:exported="true"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lunar_widget_info" />
+        </receiver>
+    </application>
+</manifest>

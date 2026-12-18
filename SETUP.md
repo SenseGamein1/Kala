@@ -1,0 +1,69 @@
+# Kalā Setup Guide
+
+Kalā works **100% offline out of the box** using its built-in deterministic cycle predictor, Jean Meeus lunar *Tithi* engine, local natural-language parser, and local `.md` backup export/import.
+
+Use the guides below only if you want optional cloud AI enhancements or automatic Google Drive sync.
+
+---
+
+## Option 1: Direct APK Install (Zero Setup, 20 Seconds)
+
+1. Download `kala-v1.0.0-release.apk` from the [GitHub Releases](../../releases) page.
+2. Open the APK on your Android 8.0+ phone and confirm installation.
+3. Open **Kalā**, tap **Tune (top-right)** → **Her Rhythm & World Profile**, choose **Self Mode** or **Companion Mode**, select your city, and start logging.
+
+---
+
+## Option 2: Add a Free Google Gemini API Key (2 Minutes)
+
+Kalā supports **Bring Your Own Key (BYOK)** so there is zero middleman server reading your personal notes.
+
+1. Visit **[Google AI Studio](https://aistudio.google.com/apikey)** and sign in with a Google account.
+2. Click **Create API key** → choose or create a project → copy the generated key.
+3. Open **Kalā** → tap the **Vault** tab (bottom-right) → **Hybrid Cloud AI (Optional BYOK)**.
+4. Toggle **Enable Cloud AI Assistant** ON, select **Gemini (Free Tier)**, and paste your key.
+5. Keep the default Model ID (`gemini-2.5-flash`) or enter any newer Gemini model ID.
+6. Tap **Test Connection** to verify the green `✓ Connected` badge, then tap **Save AI Configuration**.
+
+> If you are ever offline or hit a rate limit, Kalā automatically falls back to its local offline intelligence engine without any error popups.
+
+*(Optional: You can also switch the provider toggle to **OpenRouter** and paste an OpenRouter API key.)*
+
+---
+
+## Option 3: Self-Build & Enable Google Drive Auto-Backup (`drive.file`)
+
+Kalā uses Google's minimal `https://www.googleapis.com/auth/drive.file` scope—meaning it can **only** read and update the single `Kala_Backups/Kala_Cycle_Journal.md` file it creates, never anything else in your Drive.
+
+### 1. Create an Android OAuth 2.0 Client in Google Cloud Console
+1. Open **[Google Cloud Console](https://console.cloud.google.com/)** and create/select a project.
+2. Go to **APIs & Services → Library**, search for **Google Drive API**, and click **Enable**.
+3. Go to **APIs & Services → OAuth consent screen**:
+   - Choose **External** (or Internal), fill in App Name (`Kalā`), support email, and save.
+   - Under **Scopes**, add `https://www.googleapis.com/auth/drive.file`.
+   - Under **Test users**, add the Google account(s) you plan to sync with.
+4. Go to **APIs & Services → Credentials → Create Credentials → OAuth client ID**:
+   - Application type: **Android**
+   - Package name: `com.kala.lunar`
+   - SHA-1 certificate fingerprint: run `keytool -list -v -keystore <your-keystore>` to copy your debug or release SHA-1.
+5. (Optional) If also configuring Credential Manager / Web Client ID, copy the Web Client ID into `local.properties`.
+
+### 2. Configure `local.properties`
+Copy `local.properties.example` to `local.properties`:
+```properties
+sdk.dir=/path/to/Android/Sdk
+GOOGLE_WEB_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
+
+# Optional release signing
+KALA_RELEASE_STORE_FILE=kala-release.jks
+KALA_RELEASE_STORE_PASSWORD=your_store_password
+KALA_RELEASE_KEY_ALIAS=kala_key
+KALA_RELEASE_KEY_PASSWORD=your_key_password
+```
+
+### 3. Build & Test Locally
+```bash
+./gradlew testDebugUnitTest assembleDebug assembleRelease
+```
+
+> **No Google Cloud setup needed for backups:** Even without OAuth configured, tap **Vault → Export .md / Import .md** at any time to save or restore the exact same human-readable + machine-restorable `Kala_Cycle_Journal.md` file via Android's Storage Access Framework.

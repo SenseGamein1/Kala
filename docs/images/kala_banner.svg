@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 240" width="880" height="240">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090714" />
+      <stop offset="60%" stop-color="#120E24" />
+      <stop offset="100%" stop-color="#1B1536" />
+    </linearGradient>
+    <radialGradient id="nebula" cx="22%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#E9B2A8" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#090714" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="880" height="240" rx="28" fill="url(#bgGrad)" />
+  <rect width="880" height="240" rx="28" fill="url(#nebula)" />
+  <rect x="1" y="1" width="878" height="238" rx="27" fill="none" stroke="#2F2657" stroke-width="1.5" />
+
+  <!-- Subtle stars -->
+  <circle cx="95" cy="48" r="1.5" fill="#F5F2FA" opacity="0.45" />
+  <circle cx="310" cy="40" r="1.2" fill="#A99EC4" opacity="0.4" />
+  <circle cx="770" cy="54" r="2" fill="#F4A261" opacity="0.55" />
+  <circle cx="810" cy="182" r="1.4" fill="#6ED6A5" opacity="0.45" />
+  <circle cx="640" cy="195" r="1.2" fill="#F5F2FA" opacity="0.35" />
+
+  <!-- Hairline orbital ring -->
+  <circle cx="176" cy="120" r="64" fill="none" stroke="#A99EC4" stroke-opacity="0.38" stroke-width="1.5" stroke-dasharray="5 5" />
+  <circle cx="176" cy="120" r="52" fill="none" stroke="#E9B2A8" stroke-opacity="0.35" stroke-width="1.2" />
+
+  <!-- Rose-gold crescent moon cradling luminous pearl -->
+  <path d="M182 74 C156 74 136 94.5 136 120 C136 145.5 156 166 182 166 C197 166 210 158.6 218.5 147.2 C211.5 150.2 203.8 151.3 196 150 C176 146.8 161.5 129 163.5 108.8 C164.8 94.8 172.8 82.8 184.8 76.2 C183.9 74.8 183 74 182 74 Z" fill="#E9B2A8" />
+  <circle cx="201" cy="116" r="8.5" fill="#F5F2FA" />
+  <circle cx="218" cy="86" r="2.6" fill="#F4A261" />
+
+  <!-- Wordmark -->
+  <text x="278" y="114" font-family="Georgia, 'Times New Roman', serif" font-size="58" font-weight="600" fill="#F5F2FA" letter-spacing="2">Kalā</text>
+  <text x="280" y="152" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="19" fill="#A99EC4">A serene, privacy-first lunar rhythm, cycle &amp; care companion</text>
+  <text x="280" y="182" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" font-size="13" fill="#E9B2A8" letter-spacing="1.2">OFFLINE-FIRST  •  COMPANION MODE  •  CHANDRA KALĀ  •  60 FPS</text>
+</svg>

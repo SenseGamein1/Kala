@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Kalā</string>
+    <string name="alias_kala">Kalā</string>
+    <string name="alias_tithi">Tithi</string>
+    <string name="alias_almanac">Almanac</string>
+    <string name="alias_skynotes">SkyNotes</string>
+    <string name="widget_name">Lunar Tithi</string>
+</resources>

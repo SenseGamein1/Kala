@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.Kala" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kala_obsidian</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@color/kala_obsidian</item>
+    </style>
+
+    <color name="kala_obsidian">#090714</color>
+</resources>
