@@ -23,24 +23,94 @@ object LocalNlpParser {
         val text = query.trim()
         val lower = text.lowercase()
 
-        // 1. Check if this is an advice / "what should I do" question
-        val isAdviceQuestion = listOf(
-            "what should i do", "special thing", "how is she", "how she feeling",
-            "idea", "tonight", "comfort her", "what can i do", "suggest", "help her"
-        ).any { lower.contains(it) } && !lower.contains("started") && !lower.contains("clot") && !lower.contains("had ")
+        // 1. Navigation / Open Feature intents
+        val targetScreen = when {
+            lower.contains("open calendar") || lower.contains("show calendar") -> "CALENDAR"
+            lower.contains("open insight") || lower.contains("hormone graph") || lower.contains("hormone chart") -> "INSIGHTS"
+            lower.contains("open lunar") || lower.contains("chandra kala") || lower.contains("tithi") -> "LUNAR"
+            lower.contains("breath") || lower.contains("calm orb") -> "BREATHING"
+            lower.contains("share") || lower.contains("export summary") || lower.contains("pdf") -> "SHARE"
+            lower.contains("doctor brief") || lower.contains("doctor visit") -> "DOCTOR_BRIEF"
+            lower.contains("open logger") || lower.contains("full log") -> "LOGGER"
+            lower.contains("profile") || lower.contains("context") && lower.contains("edit") -> "PROFILE"
+            else -> null
+        }
+        if (targetScreen != null && (lower.startsWith("open ") || lower.startsWith("show ") || lower.startsWith("go to "))) {
+            return AiAssistantResponse(
+                replyText = "Opening $targetScreen for you—tap Confirm below.",
+                proposedAction = AiProposedAction(
+                    actionType = ProposedActionType.OPEN_SCREEN,
+                    targetEpochDay = todayEpochDay,
+                    targetScreen = targetScreen,
+                    summaryLabel = "Open ${targetScreen.lowercase().replace('_', ' ')}"
+                ),
+                sourceLabel = "Local Intelligence"
+            )
+        }
 
-        if (isAdviceQuestion) {
+        // 2. Context Profile Update intents (e.g., "update profile: she is 20 preparing for NEET", "switch to long distance")
+        val isProfileUpdate = listOf(
+            "update profile", "her profile", "studying for", "preparing for",
+            "switch to long", "switch to in person", "switch to nearby",
+            "she is ", "she's ", "she loves ", "she hates ", "her age is"
+        ).any { lower.contains(it) } && !lower.contains("cramp") && !lower.contains("bleed") && !lower.contains("clot")
+
+        if (isProfileUpdate) {
+            val updated = ContextProfileAnalyzer.analyzeLocally(text, profile)
+            return AiAssistantResponse(
+                replyText = "I analyzed that context (${updated.aiContextSummary}). Tap Confirm to update her Rhythm & World profile and recalibrate forecasts.",
+                proposedAction = AiProposedAction(
+                    actionType = ProposedActionType.UPDATE_CONTEXT_PROFILE,
+                    targetEpochDay = todayEpochDay,
+                    updatedProfile = updated,
+                    summaryLabel = "Update profile: Age ${updated.exactAge}, ${updated.lifestyleNotes.take(40)}"
+                ),
+                sourceLabel = "Local Intelligence"
+            )
+        }
+
+        // 3. Prediction / Cycle Adjustment intents
+        val shiftMatch = Regex("""(?:push|delay|shift|extend)\s+(?:prediction|cycle|period)?\s*(?:by\s*)?(\d+)\s*days?""").find(lower)
+        val baselineMatch = Regex("""baseline\s*(?:cycle)?\s*(?:to|is|=)?\s*(\d{2})\s*days?""").find(lower)
+        val markSkipped = lower.contains("mark") && lower.contains("skip")
+        if (shiftMatch != null || baselineMatch != null || markSkipped) {
+            val shiftDays = shiftMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 14)
+            val newBase = baselineMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(21, 45)
+            val descParts = mutableListOf<String>()
+            if (shiftDays != null) descParts += "Apply stress adjustment (+${shiftDays}d upper window)"
+            if (newBase != null) descParts += "Set baseline cycle to ${newBase}d"
+            if (markSkipped) descParts += "Mark current cycle as intentional skipped"
+            return AiAssistantResponse(
+                replyText = "Got it—ready to update the cycle model (${descParts.joinToString(", ")}). Tap Confirm below.",
+                proposedAction = AiProposedAction(
+                    actionType = ProposedActionType.ADJUST_PREDICTION,
+                    targetEpochDay = todayEpochDay,
+                    predictionShiftDays = shiftDays,
+                    newBaselineLength = newBase,
+                    markCycleSkipped = markSkipped,
+                    summaryLabel = descParts.joinToString(" • ")
+                ),
+                sourceLabel = "Local Intelligence"
+            )
+        }
+
+        // 4. Tips, Facts & Advice Q&A
+        val isAdviceOrFact = listOf(
+            "what should i do", "special thing", "how is she", "how she feeling",
+            "idea", "tonight", "comfort her", "what can i do", "suggest", "help her",
+            "tip", "fact", "why", "explain", "normal", "food", "eat", "drink"
+        ).any { lower.contains(it) } && !lower.contains("started") && !lower.contains("ended") && !lower.contains("clot") && !lower.contains("had ")
+
+        if (isAdviceOrFact) {
             val forecast = CareKnowledgeEngine.buildFeelingForecast(prediction, todayLog, profile)
             val actions = CareKnowledgeEngine.buildThoughtfulActions(prediction, todayLog, profile, lunar)
+            val wisdom = CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
             val reply = buildString {
-                append("Right now it's Day ${prediction.currentCycleDay} (${prediction.activePhase.title}) under ${lunar.tithiName}. ")
-                append("${forecast.headline}. ")
-                val topTwo = actions.take(2)
-                if (topTwo.isNotEmpty()) {
-                    append("\n\nBest things tonight:\n")
-                    topTwo.forEach { a -> append("• ${a.title}: ${a.description}\n") }
-                }
-                append("\nPreferred comfort: ${profile.comfortFoodsAndDrinks}.")
+                append("Day ${prediction.currentCycleDay} (${prediction.activePhase.title}) • ${lunar.tithiName} (Age ${profile.exactAge} context).\n\n")
+                append("• Today's state: ${forecast.headline}. ${forecast.emotionalBandwidth}\n")
+                actions.take(2).forEach { a -> append("• ${a.title}: ${a.description}\n") }
+                append("• Cycle insight: ${wisdom.cycleFact}\n")
+                append("\nConnect a free Gemini API key in Vault → Hybrid Cloud AI for full conversational answers on any topic.")
             }.trim()
 
             return AiAssistantResponse(
@@ -50,17 +120,20 @@ object LocalNlpParser {
             )
         }
 
-        // 2. Determine target day
+        // 5. Target day & Bleeding / Bleed-End / Symptom parsing
         val mentionsYesterday = lower.contains("yesterday")
         val mentionsTodayOrTonight = lower.contains("today") || lower.contains("tonight") || lower.contains("now") || lower.contains("this evening")
 
-        // Detect Day 1 vs pre-bleed distinction
-        val bleedingStarted = listOf(
+        val bleedEnded = listOf(
+            "bleeding ended", "period ended", "period stopped", "bleeding stopped", "flow ended", "period finished"
+        ).any { lower.contains(it) }
+
+        val bleedingStarted = !bleedEnded && listOf(
             "bleeding actually started", "bleeding started", "period started",
             "flow started", "got her period", "got my period", "day 1", "day one", "full flow"
         ).any { lower.contains(it) }
 
-        val preBleedOnly = !bleedingStarted && (
+        val preBleedOnly = !bleedingStarted && !bleedEnded && (
             lower.contains("pre-bleed") ||
                 lower.contains("spotting only") ||
                 lower.contains("just spotting") ||
@@ -68,15 +141,14 @@ object LocalNlpParser {
                 (lower.contains("cramps") && !lower.contains("bleed") && !lower.contains("flow") && !lower.contains("period started"))
             )
 
-        // Target epoch day: if "cramps yesterday, bleeding started tonight" -> Day 1 is TODAY!
         val targetDay = when {
             bleedingStarted && mentionsTodayOrTonight -> todayEpochDay
             mentionsYesterday && !bleedingStarted -> todayEpochDay - 1
             else -> todayEpochDay
         }
 
-        // Parse flow
         val parsedFlow: FlowIntensity? = when {
+            bleedEnded -> FlowIntensity.NONE
             lower.contains("heavy") -> FlowIntensity.HEAVY
             lower.contains("medium") || bleedingStarted -> FlowIntensity.MEDIUM
             lower.contains("light") -> FlowIntensity.LIGHT
@@ -84,7 +156,6 @@ object LocalNlpParser {
             else -> null
         }
 
-        // Parse clots (e.g. "2 small clots", "3 medium clots", "large clot")
         val clotMatch = Regex("""(\d+)\s*(small|medium|large)?\s*clots?""").find(lower)
         val clotCount = clotMatch?.groupValues?.getOrNull(1)?.toIntOrNull()
             ?: if (lower.contains("clot")) 1 else null
@@ -96,7 +167,6 @@ object LocalNlpParser {
             else -> null
         }
 
-        // Parse cramps
         val crampIntensity: Int? = when {
             lower.contains("severe cramp") || lower.contains("bad cramp") || lower.contains("terrible cramp") -> 8
             lower.contains("moderate cramp") -> 5
@@ -105,7 +175,6 @@ object LocalNlpParser {
             else -> null
         }
 
-        // Parse energy & stress
         val energyLevel: Int? = when {
             lower.contains("exhausted") || lower.contains("no energy") || lower.contains("very tired") -> 1
             lower.contains("low energy") || lower.contains("tired") || lower.contains("fatigue") || lower.contains("weak") -> 2
@@ -120,7 +189,6 @@ object LocalNlpParser {
             else -> null
         }
 
-        // Mood tags
         val moods = mutableListOf<String>()
         if (lower.contains("irritable") || lower.contains("moody")) moods += "Sensitive"
         if (lower.contains("anxious") || lower.contains("worried")) moods += "Anxious"
@@ -128,19 +196,20 @@ object LocalNlpParser {
         if (lower.contains("calm") || lower.contains("peaceful")) moods += "Calm"
         if (lower.contains("happy") || lower.contains("upbeat")) moods += "Warm"
 
-        val hasAnySignal = bleedingStarted || preBleedOnly || parsedFlow != null ||
+        val hasAnySignal = bleedEnded || bleedingStarted || preBleedOnly || parsedFlow != null ||
             clotCount != null || crampIntensity != null || energyLevel != null ||
             stressLevel != null || moods.isNotEmpty()
 
         if (!hasAnySignal) {
             return AiAssistantResponse(
-                replyText = "I heard: \"$text\". You can mention symptoms like cramps, spotting, 'bleeding started tonight', clots, energy, or ask 'What special thing should I do tonight?' for tailored ideas.",
+                replyText = "I can help log symptoms, mark Day 1 or bleed end, update her context profile (e.g. 'She is 20 studying for NEET'), shift predictions under stress, or answer cycle questions. Connect a free Gemini API key in Vault for full open-ended AI chat!",
                 proposedAction = null,
                 sourceLabel = "Local Intelligence"
             )
         }
 
         val actionType = when {
+            bleedEnded -> ProposedActionType.LOG_BLEED_END
             bleedingStarted -> ProposedActionType.LOG_DAY_ONE_AND_SYMPTOMS
             preBleedOnly -> ProposedActionType.LOG_PRE_BLEED_CRAMPS
             else -> ProposedActionType.LOG_SYMPTOMS_ONLY
@@ -148,18 +217,19 @@ object LocalNlpParser {
 
         val dayLabel = if (targetDay == todayEpochDay) "today" else "yesterday"
         val summaryParts = mutableListOf<String>()
+        if (bleedEnded) summaryParts += "Mark bleed ended ($dayLabel)"
         if (bleedingStarted) summaryParts += "Mark Day 1 ($dayLabel)"
         if (preBleedOnly) summaryParts += "Log pre-bleed cramps/spotting (keep Day 1 unchanged)"
-        parsedFlow?.takeIf { !bleedingStarted }?.let { summaryParts += "Flow: ${it.label}" }
+        parsedFlow?.takeIf { !bleedingStarted && !bleedEnded }?.let { summaryParts += "Flow: ${it.label}" }
         crampIntensity?.let { summaryParts += "Cramps: $it/10" }
         if (clotCount != null && clotSize != null) summaryParts += "$clotCount ${clotSize.label.lowercase()} clot(s)"
         energyLevel?.let { summaryParts += "Energy: $it/5" }
         stressLevel?.let { summaryParts += "Stress: $it/5" }
         if (moods.isNotEmpty()) summaryParts += "Mood: ${moods.joinToString()}"
 
-        val summaryLabel = summaryParts.joinToString(" • ")
-
         val replyText = when (actionType) {
+            ProposedActionType.LOG_BLEED_END ->
+                "Got it — recording that bleeding ended $dayLabel so average bleed duration updates accurately."
             ProposedActionType.LOG_DAY_ONE_AND_SYMPTOMS -> buildString {
                 if (mentionsYesterday && lower.contains("cramp")) {
                     append("Got it — separating yesterday's pre-bleed cramps from true Day 1 today so predictions stay accurate. ")
@@ -180,6 +250,7 @@ object LocalNlpParser {
                 actionType = actionType,
                 targetEpochDay = targetDay,
                 markDayOne = bleedingStarted,
+                markBleedEnd = bleedEnded,
                 preBleedSpottingOnly = preBleedOnly,
                 flow = parsedFlow,
                 clotSize = clotSize,
@@ -189,7 +260,7 @@ object LocalNlpParser {
                 energyLevel = energyLevel,
                 stressLevel = stressLevel,
                 notesToAppend = text,
-                summaryLabel = summaryLabel
+                summaryLabel = summaryParts.joinToString(" • ")
             ),
             sourceLabel = "Local Intelligence"
         )

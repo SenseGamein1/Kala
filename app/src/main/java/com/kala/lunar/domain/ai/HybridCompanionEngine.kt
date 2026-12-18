@@ -1,11 +1,13 @@
 package com.kala.lunar.domain.ai
 
 import com.kala.lunar.domain.model.AiAssistantResponse
+import com.kala.lunar.domain.model.AiChatTurn
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
 import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.DailyWisdomBundle
 import com.kala.lunar.domain.model.LunarSnapshot
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -16,6 +18,7 @@ class HybridCompanionEngine @Inject constructor(
 ) {
     suspend fun processInput(
         query: String,
+        history: List<AiChatTurn>,
         todayEpochDay: Long,
         prediction: CyclePrediction,
         cycles: List<CycleRecord>,
@@ -33,9 +36,11 @@ class HybridCompanionEngine @Inject constructor(
                 apiKey = apiKey,
                 modelId = modelId,
                 query = query,
+                history = history,
                 todayEpochDay = todayEpochDay,
                 prediction = prediction,
                 cycles = cycles,
+                todayLog = todayLog,
                 profile = profile,
                 lunar = lunar
             )
@@ -43,7 +48,6 @@ class HybridCompanionEngine @Inject constructor(
                 return cloudResult.getOrThrow()
             }
         }
-        // Seamless silent fallback to 100% offline deterministic engine
         return LocalNlpParser.parseAndRespond(
             query = query,
             todayEpochDay = todayEpochDay,
@@ -52,5 +56,37 @@ class HybridCompanionEngine @Inject constructor(
             profile = profile,
             lunar = lunar
         )
+    }
+
+    suspend fun analyzeContext(
+        rawText: String,
+        baseProfile: ContextProfile,
+        cloudEnabled: Boolean,
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String
+    ): ContextProfile {
+        return if (cloudEnabled && apiKey.isNotBlank()) {
+            cloudAiClient.analyzeContextProfile(provider, apiKey, modelId, rawText, baseProfile)
+        } else {
+            ContextProfileAnalyzer.analyzeLocally(rawText, baseProfile)
+        }
+    }
+
+    suspend fun generateDailyWisdom(
+        todayEpochDay: Long,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        lunar: LunarSnapshot,
+        cloudEnabled: Boolean,
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String
+    ): DailyWisdomBundle {
+        return if (cloudEnabled && apiKey.isNotBlank()) {
+            cloudAiClient.generateDailyWisdom(provider, apiKey, modelId, todayEpochDay, prediction, profile, lunar)
+        } else {
+            CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
+        }
     }
 }

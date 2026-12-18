@@ -66,6 +66,44 @@ class LocalNlpParserTest {
             lunar = lunar
         )
         assertNull(resp.proposedAction)
-        assertTrue(resp.replyText.contains("Best things tonight"))
+        assertTrue(resp.replyText.contains("Today's state") || resp.replyText.contains("Cycle insight"))
+    }
+
+    @Test
+    fun `context analyzer extracts exact age, NEET prep, distance and comforts`() {
+        val parsed = ContextProfileAnalyzer.analyzeLocally(
+            "She is 20 years old, preparing for NEET UG, long-distance right now, cycles lengthen under stress. Loves ginger tea, hates loud debates."
+        )
+        assertEquals(20, parsed.exactAge)
+        assertEquals(com.kala.lunar.domain.model.CompanionDistance.LONG_DISTANCE, parsed.distance)
+        assertTrue(parsed.lengthensUnderStress)
+        assertTrue(parsed.lifestyleNotes.contains("NEET"))
+        assertTrue(parsed.comfortFoodsAndDrinks.contains("Ginger", ignoreCase = true))
+        assertTrue(parsed.thingsToAvoid.contains("Loud", ignoreCase = true))
+    }
+
+    @Test
+    fun `nlp parser handles prediction shift and bleed end intents`() {
+        val shiftResp = LocalNlpParser.parseAndRespond(
+            query = "Push prediction 3 days due to exam stress",
+            todayEpochDay = today,
+            prediction = pred,
+            todayLog = null,
+            profile = profile,
+            lunar = lunar
+        )
+        assertEquals(ProposedActionType.ADJUST_PREDICTION, shiftResp.proposedAction?.actionType)
+        assertEquals(3, shiftResp.proposedAction?.predictionShiftDays)
+
+        val endResp = LocalNlpParser.parseAndRespond(
+            query = "Bleeding ended today",
+            todayEpochDay = today,
+            prediction = pred,
+            todayLog = null,
+            profile = profile,
+            lunar = lunar
+        )
+        assertEquals(ProposedActionType.LOG_BLEED_END, endResp.proposedAction?.actionType)
+        assertTrue(endResp.proposedAction?.markBleedEnd == true)
     }
 }

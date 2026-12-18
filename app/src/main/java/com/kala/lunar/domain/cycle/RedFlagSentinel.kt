@@ -111,7 +111,7 @@ object RedFlagSentinel {
         return buildString {
             appendLine("CLINICAL CYCLE & SYMPTOM BRIEF")
             appendLine("Generated: ${LocalDate.ofEpochDay(todayEpochDay).format(dateFmt)}")
-            appendLine("Age Range: ${profile.ageRange} | Reported Stress-Sensitive Cycles: ${if (profile.lengthensUnderStress) "Yes" else "No"}")
+            appendLine("Age: ${profile.exactAge} yrs | Stress-Sensitive Cycles: ${if (profile.lengthensUnderStress) "Yes" else "No"} | Context: ${profile.lifestyleNotes.ifBlank { "General" }}")
             appendLine("Current Adaptive Baseline: ${prediction.expectedCycleLength} days (IQR ±${prediction.iqrDays}d), Avg Bleed: ${prediction.expectedBleedLength} days")
             appendLine()
             appendLine("LAST ${sorted.size} RECORDED CYCLES:")

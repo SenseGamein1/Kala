@@ -63,7 +63,7 @@ class StealthNotificationWorker @AssistedInject constructor(
 
         val (title, body) = when {
             settings.customNotificationText.isNotBlank() ->
-                settings.activeAlias.title to settings.customNotificationText
+                settings.activeIconStyle.title to settings.customNotificationText
             settings.ultraDiscreetNotifications -> when (prediction.activePhase) {
                 CyclePhase.MENSTRUAL ->
                     "Evening calm check-in" to "Lunar rhythm shifted to quiet restorative tide (${lunar.tithiName})."
@@ -79,7 +79,7 @@ class StealthNotificationWorker @AssistedInject constructor(
                     }
             }
             else ->
-                "${settings.activeAlias.title} • Day ${prediction.currentCycleDay}" to
+                "${settings.activeIconStyle.title} • Day ${prediction.currentCycleDay}" to
                     "${prediction.activePhase.title} • ${lunar.tithiName}"
         }
 

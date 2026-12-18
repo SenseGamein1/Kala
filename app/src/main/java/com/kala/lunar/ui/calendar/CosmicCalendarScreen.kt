@@ -10,6 +10,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +27,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -35,125 +38,172 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.kala.lunar.data.repository.CalendarMonthData
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
-import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
-import com.kala.lunar.domain.model.FlowIntensity
-import com.kala.lunar.ui.components.MoonPhaseDisk
 import com.kala.lunar.ui.theme.KalaColors
 import kotlinx.coroutines.launch
-import java.time.LocalDate
-import java.time.YearMonth
-import java.time.format.DateTimeFormatter
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 
-@Immutable
-private data class MonthModel(
-    val yearMonthKey: Int,
-    val title: String,
-    val firstDayOffset: Int,
-    val days: List<Long>
-)
+enum class CalendarFilter(val label: String) {
+    ALL("All"),
+    BLEED("Bleed"),
+    FERTILE("Fertile"),
+    LOGGED("Logged")
+}
 
 @Composable
 fun CosmicCalendarScreen(
     dashboard: KalaDashboardSnapshot,
+    selectedEpochDay: Long?,
     onSelectDate: (Long) -> Unit
 ) {
-    val todayDate = remember(dashboard.todayEpochDay) { LocalDate.ofEpochDay(dashboard.todayEpochDay) }
-    val currentYm = remember(todayDate) { YearMonth.from(todayDate) }
-
-    val months = remember(currentYm) {
-        val fmt = DateTimeFormatter.ofPattern("MMMM yyyy")
-        (-9..5).map { offset ->
-            val ym = currentYm.plusMonths(offset.toLong())
-            val firstDay = ym.atDay(1)
-            // Monday = 0 .. Sunday = 6
-            val leadingBlanks = (firstDay.dayOfWeek.value - 1)
-            val epochDays = (1..ym.lengthOfMonth()).map { ym.atDay(it).toEpochDay() }
-            MonthModel(
-                yearMonthKey = ym.year * 12 + ym.monthValue,
-                title = ym.format(fmt),
-                firstDayOffset = leadingBlanks,
-                days = epochDays
-            )
-        }
-    }
-
-    val currentMonthIdx = 9 // index of offset 0
+    val months = dashboard.calendarMonths
+    val currentMonthIdx = 9.coerceAtMost((months.size - 1).coerceAtLeast(0))
     val listState = rememberLazyListState(initialFirstVisibleItemIndex = currentMonthIdx)
     val scope = rememberCoroutineScope()
+
+    var activeFilter by remember { mutableStateOf(CalendarFilter.ALL) }
+    var showCycleDayTag by remember { mutableStateOf(false) }
 
     val showBackToToday by remember {
         derivedStateOf { listState.firstVisibleItemIndex != currentMonthIdx }
     }
 
-    // Precompute menstrual & fertile day sets efficiently for 60fps scrolling
-    val menstrualDays = remember(dashboard.cycles, dashboard.logs, dashboard.prediction) {
-        val set = HashSet<Long>()
-        val bleedLen = dashboard.prediction.expectedBleedLength
-        dashboard.cycles.forEach { cycle ->
-            val end = cycle.bleedEndEpochDay ?: (cycle.startEpochDay + bleedLen - 1)
-            for (d in cycle.startEpochDay..end) set.add(d)
-        }
-        dashboard.logs.forEach { log ->
-            if (!log.isPreBleedSpotting &&
-                (log.flow == FlowIntensity.LIGHT || log.flow == FlowIntensity.MEDIUM || log.flow == FlowIntensity.HEAVY)
-            ) {
-                set.add(log.epochDay)
-            }
-        }
-        // Also highlight predicted upcoming window
-        val predStart = dashboard.prediction.predictedNextStartEpochDay
-        for (d in predStart until (predStart + bleedLen)) set.add(d)
-        set
+    val textMeasurer = rememberTextMeasurer()
+    val normalDayLayouts = remember(textMeasurer) {
+        val style = TextStyle(color = KalaColors.StarlightIvory.copy(alpha = 0.88f), fontSize = 11.sp)
+        Array(32) { day -> textMeasurer.measure(day.toString(), style) }
+    }
+    val todayDayLayouts = remember(textMeasurer) {
+        val style = TextStyle(color = KalaColors.RoseGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+        Array(32) { day -> textMeasurer.measure(day.toString(), style) }
+    }
+    val cycleDayLayouts = remember(textMeasurer) {
+        val style = TextStyle(color = KalaColors.LavenderDim, fontSize = 8.5.sp)
+        Array(46) { d -> textMeasurer.measure("D$d", style) }
     }
 
-    val fertileDays = remember(dashboard.prediction) {
-        (dashboard.prediction.fertileStartEpochDay..dashboard.prediction.fertileEndEpochDay).toHashSet()
-    }
+    val activeCycleStart = dashboard.prediction.activeCycleStartEpochDay
+    val expectedLen = dashboard.prediction.expectedCycleLength.coerceAtLeast(21)
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header + Legend
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(KalaColors.ObsidianBg.copy(alpha = 0.92f))
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .background(KalaColors.ObsidianBg)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Cosmic Lunar Calendar", style = MaterialTheme.typography.headlineSmall)
-                    Text(dashboard.profile.cityName, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = "Cosmic Lunar Calendar",
+                        fontFamily = FontFamily.Serif,
+                        fontSize = 23.sp,
+                        color = KalaColors.StarlightIvory
+                    )
+                    Text(
+                        text = if (showCycleDayTag) "D1.. ON" else "Cycle Day",
+                        fontSize = 11.sp,
+                        color = if (showCycleDayTag) KalaColors.RoseGold else KalaColors.LavenderMuted,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF17112D))
+                            .border(0.7.dp, if (showCycleDayTag) KalaColors.RoseGold else KalaColors.IndigoBorder, RoundedCornerShape(12.dp))
+                            .clickable { showCycleDayTag = !showCycleDayTag }
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
                 }
-                Spacer(modifier = Modifier.height(6.dp))
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Filter Chips + Quick Month Jump Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CalendarFilter.entries.forEach { f ->
+                        val sel = activeFilter == f
+                        Text(
+                            text = f.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (sel) KalaColors.ObsidianBg else KalaColors.LavenderMuted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (sel) KalaColors.RoseGold else Color(0xFF151029))
+                                .clickable { activeFilter = f }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(4.dp))
+                    months.forEachIndexed { index, m ->
+                        val shortTitle = m.title.take(3) + " '" + m.title.takeLast(2)
+                        val isCurrentVisible = listState.firstVisibleItemIndex == index
+                        Text(
+                            text = shortTitle,
+                            fontSize = 11.sp,
+                            color = if (isCurrentVisible) KalaColors.PhaseOvulatory else KalaColors.LavenderDim,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(Color(0xFF120E24))
+                                .border(0.6.dp, if (isCurrentVisible) KalaColors.PhaseOvulatory.copy(alpha = 0.5f) else KalaColors.IndigoBorder, RoundedCornerShape(12.dp))
+                                .clickable { scope.launch { listState.animateScrollToItem(index) } }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     LegendDot(KalaColors.PhaseMenstrual, "Menstrual / Predicted")
                     LegendDot(KalaColors.PhaseOvulatory, "Fertile Halo")
                     LegendDot(KalaColors.PhaseFollicular, "Logged Note")
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(modifier = Modifier.fillMaxWidth()) {
                     listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { d ->
                         Text(
                             text = d,
                             style = MaterialTheme.typography.labelMedium,
-                            color = KalaColors.LavenderMuted,
+                            color = KalaColors.LavenderDim,
                             textAlign = TextAlign.Center,
                             modifier = Modifier.weight(1f)
                         )
@@ -164,21 +214,24 @@ fun CosmicCalendarScreen(
             LazyColumn(
                 state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 104.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 108.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 items(
                     items = months,
                     key = { it.yearMonthKey }
                 ) { month ->
-                    MonthSection(
+                    SingleCanvasMonthSection(
                         month = month,
                         todayEpochDay = dashboard.todayEpochDay,
-                        menstrualDays = menstrualDays,
-                        fertileDays = fertileDays,
-                        logsByDay = dashboard.logsByDay,
-                        lon = dashboard.profile.longitude,
-                        tz = dashboard.profile.timeZoneOffsetHours,
+                        selectedEpochDay = selectedEpochDay,
+                        activeFilter = activeFilter,
+                        showCycleDayTag = showCycleDayTag,
+                        activeCycleStart = activeCycleStart,
+                        expectedLen = expectedLen,
+                        normalDayLayouts = normalDayLayouts,
+                        todayDayLayouts = todayDayLayouts,
+                        cycleDayLayouts = cycleDayLayouts,
                         onSelectDate = onSelectDate
                     )
                 }
@@ -191,15 +244,14 @@ fun CosmicCalendarScreen(
             exit = fadeOut() + scaleOut(),
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 18.dp, bottom = 92.dp)
+                .padding(end = 18.dp, bottom = 96.dp)
         ) {
             SmallFloatingActionButton(
-                onClick = {
-                    scope.launch { listState.animateScrollToItem(currentMonthIdx) }
-                },
+                onClick = { scope.launch { listState.animateScrollToItem(currentMonthIdx) } },
                 containerColor = KalaColors.IndigoElevated,
                 contentColor = KalaColors.RoseGold,
-                elevation = FloatingActionButtonDefaults.elevation(4.dp)
+                elevation = FloatingActionButtonDefaults.elevation(4.dp),
+                modifier = Modifier.border(1.dp, KalaColors.RoseGold.copy(alpha = 0.4f), CircleShape)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp),
@@ -215,109 +267,189 @@ fun CosmicCalendarScreen(
 }
 
 @Composable
-private fun MonthSection(
-    month: MonthModel,
+private fun SingleCanvasMonthSection(
+    month: CalendarMonthData,
     todayEpochDay: Long,
-    menstrualDays: Set<Long>,
-    fertileDays: Set<Long>,
-    logsByDay: Map<Long, com.kala.lunar.domain.model.DailyLogRecord>,
-    lon: Double,
-    tz: Double,
+    selectedEpochDay: Long?,
+    activeFilter: CalendarFilter,
+    showCycleDayTag: Boolean,
+    activeCycleStart: Long?,
+    expectedLen: Int,
+    normalDayLayouts: Array<TextLayoutResult>,
+    todayDayLayouts: Array<TextLayoutResult>,
+    cycleDayLayouts: Array<TextLayoutResult>,
     onSelectDate: (Long) -> Unit
 ) {
+    val totalCells = month.firstDayOffset + month.epochDays.size
+    val rows = (totalCells + 6) / 7
+    val rowHeightDp = 64.dp
+    val dashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 8f)) }
+    val menstrualFill = remember { KalaColors.PhaseMenstrual.copy(alpha = 0.22f) }
+    val moonDark = KalaColors.IndigoCard
+
     Column(modifier = Modifier.fillMaxWidth()) {
         Text(
             text = month.title,
-            style = MaterialTheme.typography.titleMedium,
+            fontFamily = FontFamily.Serif,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.Medium,
             color = KalaColors.RoseGold,
             modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp)
         )
 
-        val totalCells = month.firstDayOffset + month.days.size
-        val rows = (totalCells + 6) / 7
-
-        for (r in 0 until rows) {
-            Row(modifier = Modifier.fillMaxWidth()) {
-                for (c in 0 until 7) {
-                    val idx = r * 7 + c - month.firstDayOffset
-                    if (idx < 0 || idx >= month.days.size) {
-                        Spacer(modifier = Modifier.weight(1f).height(62.dp))
-                    } else {
-                        val epochDay = month.days[idx]
-                        val lunar = remember(epochDay, lon, tz) {
-                            MeeusLunarCalculator.calculateForDate(epochDay, lon, tz)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(rowHeightDp * rows)
+                .pointerInput(month.yearMonthKey) {
+                    detectTapGestures { offset ->
+                        val cellW = size.width / 7f
+                        val cellH = size.height / rows.toFloat()
+                        val col = (offset.x / cellW).toInt().coerceIn(0, 6)
+                        val row = (offset.y / cellH).toInt().coerceIn(0, rows - 1)
+                        val dayIdx = row * 7 + col - month.firstDayOffset
+                        if (dayIdx in month.epochDays.indices) {
+                            onSelectDate(month.epochDays[dayIdx])
                         }
-                        val isToday = epochDay == todayEpochDay
-                        val isMenstrual = epochDay in menstrualDays
-                        val isMenstrualPrev = (epochDay - 1) in menstrualDays && c > 0
-                        val isMenstrualNext = (epochDay + 1) in menstrualDays && c < 6
-                        val isFertile = epochDay in fertileDays
-                        val log = logsByDay[epochDay]
-                        val hasNoteOrSymptom = log != null && (
-                            log.crampIntensity > 0 || log.clotCount > 0 ||
-                                log.moodTags.isNotEmpty() || log.notes.isNotBlank() || log.isPreBleedSpotting
+                    }
+                }
+                .drawWithCache {
+                    val cellW = size.width / 7f
+                    val cellH = size.height / rows.toFloat()
+                    val moonR = 11.dp.toPx()
+                    val fertileRingR = 14.dp.toPx()
+                    val cornerR = CornerRadius(16.dp.toPx(), 16.dp.toPx())
+                    val dayCount = month.epochDays.size
+
+                    val ribbonPath = Path().apply {
+                        for (i in 0 until dayCount) {
+                            if (!month.menstrualFlags[i]) continue
+                            val cellIndex = i + month.firstDayOffset
+                            val r = cellIndex / 7
+                            val c = cellIndex % 7
+                            val left = c * cellW
+                            val top = r * cellH
+                            val prevSameRow = i > 0 && month.menstrualFlags[i - 1] && c > 0
+                            val nextSameRow = i < dayCount - 1 && month.menstrualFlags[i + 1] && c < 6
+                            val padV = 2.dp.toPx()
+                            val leftRad = if (prevSameRow) CornerRadius.Zero else cornerR
+                            val rightRad = if (nextSameRow) CornerRadius.Zero else cornerR
+                            addRoundRect(
+                                RoundRect(
+                                    rect = Rect(left, top + padV, left + cellW, top + cellH - padV),
+                                    topLeft = leftRad,
+                                    bottomLeft = leftRad,
+                                    topRight = rightRad,
+                                    bottomRight = rightRad
+                                )
+                            )
+                        }
+                    }
+
+                    onDrawBehind {
+                        if (activeFilter == CalendarFilter.ALL || activeFilter == CalendarFilter.BLEED) {
+                            drawPath(ribbonPath, color = menstrualFill)
+                        }
+
+                        for (i in 0 until dayCount) {
+                            val cellIndex = i + month.firstDayOffset
+                            val r = cellIndex / 7
+                            val c = cellIndex % 7
+                            val left = c * cellW
+                            val top = r * cellH
+                            val cx = left + cellW / 2f
+
+                            val eDay = month.epochDays[i]
+                            val isToday = eDay == todayEpochDay
+                            val isSelected = selectedEpochDay != null && eDay == selectedEpochDay
+                            val isMenstrual = month.menstrualFlags[i]
+                            val isFertile = month.fertileFlags[i]
+                            val noteFlag = month.noteFlags[i]
+
+                            val dimmed = when (activeFilter) {
+                                CalendarFilter.ALL -> false
+                                CalendarFilter.BLEED -> !isMenstrual
+                                CalendarFilter.FERTILE -> !isFertile
+                                CalendarFilter.LOGGED -> noteFlag.toInt() == 0
+                            }
+                            val cellAlpha = if (dimmed) 0.25f else 1f
+
+                            if (isToday || isSelected) {
+                                val pad = 2.dp.toPx()
+                                val borderColor = if (isSelected) KalaColors.PhaseOvulatory else KalaColors.RoseGold
+                                drawRoundRect(
+                                    color = borderColor.copy(alpha = 0.12f),
+                                    topLeft = Offset(left + pad, top + pad),
+                                    size = Size(cellW - pad * 2f, cellH - pad * 2f),
+                                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = borderColor,
+                                    topLeft = Offset(left + pad, top + pad),
+                                    size = Size(cellW - pad * 2f, cellH - pad * 2f),
+                                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                                    style = Stroke(width = 1.3.dp.toPx())
+                                )
+                            }
+
+                            val dNum = month.dayNumbers[i].coerceIn(1, 31)
+                            val layout = if (isToday) todayDayLayouts[dNum] else normalDayLayouts[dNum]
+                            drawText(
+                                textLayoutResult = layout,
+                                topLeft = Offset(cx - layout.size.width / 2f, top + 4.dp.toPx()),
+                                alpha = cellAlpha
                             )
 
-                        val dayNum = LocalDate.ofEpochDay(epochDay).dayOfMonth
+                            val moonCy = top + 33.dp.toPx()
+                            if (isFertile && (activeFilter == CalendarFilter.ALL || activeFilter == CalendarFilter.FERTILE)) {
+                                drawCircle(
+                                    color = KalaColors.PhaseOvulatory.copy(alpha = cellAlpha),
+                                    radius = fertileRingR,
+                                    center = Offset(cx, moonCy),
+                                    style = Stroke(width = 1.3.dp.toPx(), pathEffect = dashEffect)
+                                )
+                            }
 
-                        val pillShape = when {
-                            isMenstrual && isMenstrualPrev && isMenstrualNext -> RoundedCornerShape(0.dp)
-                            isMenstrual && isMenstrualPrev -> RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp)
-                            isMenstrual && isMenstrualNext -> RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp)
-                            else -> RoundedCornerShape(16.dp)
-                        }
+                            val litColor = (if (isMenstrual) KalaColors.RoseGold else KalaColors.StarlightIvory).copy(alpha = cellAlpha)
+                            val darkCol = moonDark.copy(alpha = cellAlpha)
+                            drawCircle(color = darkCol, radius = moonR, center = Offset(cx, moonCy))
 
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(62.dp)
-                                .padding(vertical = 2.dp)
-                                .clip(pillShape)
-                                .background(
-                                    if (isMenstrual) KalaColors.PhaseMenstrual.copy(alpha = 0.22f) else Color.Transparent
+                            val pf = month.phaseFractions[i].toDouble()
+                            val cosPhase = cos(pf * 2.0 * PI).toFloat()
+                            val waxing = pf <= 0.5
+                            val rx = moonR * abs(cosPhase)
+                            val moonRect = Rect(cx - moonR, moonCy - moonR, cx + moonR, moonCy + moonR)
+                            val ovalTopLeft = Offset(cx - rx, moonCy - moonR)
+                            val ovalSize = Size(rx * 2f, moonR * 2f)
+
+                            if (waxing) {
+                                drawArc(litColor, -90f, 180f, true, moonRect.topLeft, moonRect.size)
+                                drawOval(if (cosPhase >= 0f) darkCol else litColor, ovalTopLeft, ovalSize)
+                            } else {
+                                drawArc(litColor, 90f, 180f, true, moonRect.topLeft, moonRect.size)
+                                drawOval(if (cosPhase >= 0f) darkCol else litColor, ovalTopLeft, ovalSize)
+                            }
+
+                            if (showCycleDayTag && activeCycleStart != null) {
+                                val rawDiff = (eDay - activeCycleStart).toInt()
+                                val cDay = (((rawDiff % expectedLen) + expectedLen) % expectedLen) + 1
+                                val cLayout = cycleDayLayouts[cDay.coerceIn(1, 45)]
+                                drawText(
+                                    textLayoutResult = cLayout,
+                                    topLeft = Offset(cx - cLayout.size.width / 2f, top + cellH - 13.dp.toPx()),
+                                    alpha = cellAlpha
                                 )
-                                .then(
-                                    if (isToday) {
-                                        Modifier.border(1.3.dp, KalaColors.RoseGold, RoundedCornerShape(14.dp))
-                                    } else Modifier
-                                )
-                                .clickable { onSelectDate(epochDay) },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                Text(
-                                    text = "$dayNum",
-                                    fontSize = 11.sp,
-                                    fontWeight = if (isToday) FontWeight.Bold else FontWeight.Normal,
-                                    color = if (isToday) KalaColors.RoseGold else KalaColors.StarlightIvory
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                MoonPhaseDisk(
-                                    phaseFraction = lunar.phaseFraction,
-                                    size = 24.dp,
-                                    litColor = if (isMenstrual) KalaColors.RoseGold else KalaColors.StarlightIvory,
-                                    ringColor = if (isFertile) KalaColors.PhaseOvulatory else null,
-                                    dottedRing = isFertile
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Box(
-                                    modifier = Modifier
-                                        .size(4.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            when {
-                                                log != null && log.clotCount > 0 -> KalaColors.PhaseMenstrual
-                                                hasNoteOrSymptom -> KalaColors.PhaseFollicular
-                                                else -> Color.Transparent
-                                            }
-                                        )
+                            } else if (noteFlag > 0) {
+                                drawCircle(
+                                    color = (if (noteFlag.toInt() == 2) KalaColors.PhaseMenstrual else KalaColors.PhaseFollicular).copy(alpha = cellAlpha),
+                                    radius = 2.1.dp.toPx(),
+                                    center = Offset(cx, top + cellH - 6.dp.toPx())
                                 )
                             }
                         }
                     }
                 }
-            }
-        }
+        )
     }
 }
 

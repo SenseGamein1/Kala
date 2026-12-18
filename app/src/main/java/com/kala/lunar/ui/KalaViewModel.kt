@@ -1,23 +1,25 @@
 package com.kala.lunar.ui
 
 import android.app.PendingIntent
-import android.content.Intent
 import android.net.Uri
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.kala.lunar.KalaTab
 import com.kala.lunar.data.backup.DriveAuthState
 import com.kala.lunar.data.export.SummaryBundleData
 import com.kala.lunar.data.export.SummaryExportOptions
 import com.kala.lunar.data.export.SummaryExportRenderer
-import com.kala.lunar.data.preferences.DecoyAlias
+import com.kala.lunar.data.preferences.AppIconStyle
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
 import com.kala.lunar.data.repository.KalaRepository
 import com.kala.lunar.domain.model.AiAssistantResponse
+import com.kala.lunar.domain.model.AiChatTurn
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.ProposedActionType
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,12 +38,18 @@ data class KalaUiState(
     val aiQuery: String = "",
     val isAiThinking: Boolean = false,
     val aiResponse: AiAssistantResponse? = null,
+    val aiChatHistory: List<AiChatTurn> = emptyList(),
+    val showAiChatDrawer: Boolean = false,
+    val isRefreshingWisdom: Boolean = false,
+    val isAnalyzingContext: Boolean = false,
     val inspectorEpochDay: Long? = null,
     val loggerEpochDay: Long? = null,
     val showBreathingOrb: Boolean = false,
     val showShareStudio: Boolean = false,
     val showAiWizard: Boolean = false,
     val showProfileSheet: Boolean = false,
+    val showGuideOnboarding: Boolean = false,
+    val showCheckInMessages: Boolean = false,
     val doctorBriefText: String? = null,
     val summaryOptions: SummaryExportOptions = SummaryExportOptions(),
     val aiTestResult: String? = null,
@@ -52,6 +60,7 @@ data class KalaUiState(
 sealed class KalaUiEvent {
     data class LaunchShareIntent(val uri: Uri, val mimeType: String, val chooserTitle: String) : KalaUiEvent()
     data class LaunchDriveResolution(val pendingIntent: PendingIntent, val pendingAction: String) : KalaUiEvent()
+    data class SwitchTab(val tab: KalaTab) : KalaUiEvent()
     data class ShowMessage(val message: String) : KalaUiEvent()
 }
 
@@ -59,12 +68,18 @@ private data class ModalState(
     val aiQuery: String = "",
     val isAiThinking: Boolean = false,
     val aiResponse: AiAssistantResponse? = null,
+    val aiChatHistory: List<AiChatTurn> = emptyList(),
+    val showAiChatDrawer: Boolean = false,
+    val isRefreshingWisdom: Boolean = false,
+    val isAnalyzingContext: Boolean = false,
     val inspectorEpochDay: Long? = null,
     val loggerEpochDay: Long? = null,
     val showBreathingOrb: Boolean = false,
     val showShareStudio: Boolean = false,
     val showAiWizard: Boolean = false,
     val showProfileSheet: Boolean = false,
+    val showGuideOnboarding: Boolean? = null,
+    val showCheckInMessages: Boolean = false,
     val doctorBriefText: String? = null,
     val summaryOptions: SummaryExportOptions = SummaryExportOptions(),
     val aiTestResult: String? = null,
@@ -87,17 +102,24 @@ class KalaViewModel @Inject constructor(
         modalState
     ) { dash, m ->
         val lockRequired = dash.settings.biometricLockEnabled || dash.settings.pinHash.isNotBlank()
+        val guideVisible = m.showGuideOnboarding ?: !dash.settings.onboardingCompleted
         KalaUiState(
             dashboard = dash,
             aiQuery = m.aiQuery,
             isAiThinking = m.isAiThinking,
             aiResponse = m.aiResponse,
+            aiChatHistory = m.aiChatHistory,
+            showAiChatDrawer = m.showAiChatDrawer,
+            isRefreshingWisdom = m.isRefreshingWisdom,
+            isAnalyzingContext = m.isAnalyzingContext,
             inspectorEpochDay = m.inspectorEpochDay,
             loggerEpochDay = m.loggerEpochDay,
             showBreathingOrb = m.showBreathingOrb,
             showShareStudio = m.showShareStudio,
             showAiWizard = m.showAiWizard,
             showProfileSheet = m.showProfileSheet,
+            showGuideOnboarding = guideVisible,
+            showCheckInMessages = m.showCheckInMessages,
             doctorBriefText = m.doctorBriefText,
             summaryOptions = m.summaryOptions,
             aiTestResult = m.aiTestResult,
@@ -115,6 +137,8 @@ class KalaViewModel @Inject constructor(
     fun seedDemoDataIfDebug() {
         viewModelScope.launch {
             repository.seedDemoDataIfDebug()
+            repository.setOnboardingCompleted(true)
+            modalState.update { it.copy(showGuideOnboarding = false) }
         }
     }
 
@@ -126,15 +150,51 @@ class KalaViewModel @Inject constructor(
         val dash = uiState.value.dashboard ?: return
         val clean = queryText.trim()
         if (clean.isEmpty()) return
-        modalState.update { it.copy(aiQuery = clean, isAiThinking = true) }
+        val userTurn = AiChatTurn(id = System.nanoTime(), isUser = true, text = clean)
+        val priorHistory = modalState.value.aiChatHistory
+        modalState.update {
+            it.copy(
+                aiQuery = "",
+                isAiThinking = true,
+                aiChatHistory = priorHistory + userTurn
+            )
+        }
         viewModelScope.launch {
-            val resp = repository.askAssistant(clean, dash)
-            modalState.update { it.copy(isAiThinking = false, aiResponse = resp, aiQuery = "") }
+            val resp = repository.askAssistant(clean, priorHistory, dash)
+            val botTurn = AiChatTurn(
+                id = System.nanoTime(),
+                isUser = false,
+                text = resp.replyText,
+                sourceLabel = resp.sourceLabel,
+                proposedAction = resp.proposedAction
+            )
+            modalState.update {
+                it.copy(
+                    isAiThinking = false,
+                    aiResponse = resp,
+                    aiChatHistory = it.aiChatHistory + botTurn
+                )
+            }
         }
     }
 
     fun confirmAiAction(action: AiProposedAction) {
         viewModelScope.launch {
+            if (action.actionType == ProposedActionType.OPEN_SCREEN) {
+                modalState.update { it.copy(aiResponse = null, showAiChatDrawer = false) }
+                when (action.targetScreen?.uppercase()) {
+                    "CALENDAR" -> _events.emit(KalaUiEvent.SwitchTab(KalaTab.CALENDAR))
+                    "INSIGHTS" -> _events.emit(KalaUiEvent.SwitchTab(KalaTab.INSIGHTS))
+                    "LUNAR" -> _events.emit(KalaUiEvent.SwitchTab(KalaTab.LUNAR))
+                    "BREATHING" -> toggleBreathingOrb(true)
+                    "SHARE" -> toggleShareStudio(true)
+                    "DOCTOR_BRIEF" -> openDoctorBrief()
+                    "LOGGER" -> uiState.value.dashboard?.todayEpochDay?.let { openLogger(it) }
+                    "PROFILE" -> toggleProfileSheet(true)
+                    "AI_SETUP" -> toggleAiWizard(true)
+                }
+                return@launch
+            }
             repository.applyAiProposedAction(action)
             modalState.update {
                 it.copy(
@@ -142,12 +202,42 @@ class KalaViewModel @Inject constructor(
                     statusBanner = "Updated & predictions refreshed"
                 )
             }
-            _events.emit(KalaUiEvent.ShowMessage("Saved update & refreshed predictions"))
+            _events.emit(KalaUiEvent.ShowMessage("Applied update & recalculated predictions"))
         }
     }
 
     fun dismissAiResponse() {
         modalState.update { it.copy(aiResponse = null) }
+    }
+
+    fun toggleAiChatDrawer(show: Boolean) {
+        modalState.update { it.copy(showAiChatDrawer = show) }
+    }
+
+    fun clearAiChat() {
+        modalState.update { it.copy(aiChatHistory = emptyList(), aiResponse = null) }
+    }
+
+    fun refreshDailyWisdom() {
+        val dash = uiState.value.dashboard ?: return
+        modalState.update { it.copy(isRefreshingWisdom = true) }
+        viewModelScope.launch {
+            repository.refreshDailyWisdom(dash)
+            modalState.update { it.copy(isRefreshingWisdom = false) }
+        }
+    }
+
+    fun analyzeAndSaveContextStory(
+        rawText: String,
+        baseProfile: ContextProfile,
+        onAnalyzed: (ContextProfile) -> Unit
+    ) {
+        modalState.update { it.copy(isAnalyzingContext = true) }
+        viewModelScope.launch {
+            val analyzed = repository.analyzeContextWithAi(rawText, baseProfile)
+            modalState.update { it.copy(isAnalyzingContext = false) }
+            onAnalyzed(analyzed)
+        }
     }
 
     fun openInspector(epochDay: Long) = modalState.update { it.copy(inspectorEpochDay = epochDay) }
@@ -167,10 +257,24 @@ class KalaViewModel @Inject constructor(
         }
     }
 
+    fun incrementTodayHydration() {
+        viewModelScope.launch {
+            repository.incrementTodayHydration()
+            _events.emit(KalaUiEvent.ShowMessage("Hydration +1 cup logged"))
+        }
+    }
+
     fun markDayOne(epochDay: Long) {
         viewModelScope.launch {
             repository.markDayOne(epochDay)
             _events.emit(KalaUiEvent.ShowMessage("Marked Day 1 & recalculated cycle"))
+        }
+    }
+
+    fun markBleedEnd(epochDay: Long) {
+        viewModelScope.launch {
+            repository.markBleedEnd(epochDay)
+            _events.emit(KalaUiEvent.ShowMessage("Recorded bleed end date"))
         }
     }
 
@@ -181,10 +285,41 @@ class KalaViewModel @Inject constructor(
         }
     }
 
+    fun toggleCycleSkipped(cycleId: Long) {
+        viewModelScope.launch {
+            repository.toggleIntentionalSkippedCycle(cycleId)
+            _events.emit(KalaUiEvent.ShowMessage("Updated cycle skip status"))
+        }
+    }
+
+    fun deleteCycle(cycleId: Long) {
+        viewModelScope.launch {
+            repository.deleteCycle(cycleId)
+            _events.emit(KalaUiEvent.ShowMessage("Removed cycle entry"))
+        }
+    }
+
     fun toggleBreathingOrb(show: Boolean) = modalState.update { it.copy(showBreathingOrb = show) }
     fun toggleShareStudio(show: Boolean) = modalState.update { it.copy(showShareStudio = show) }
     fun toggleAiWizard(show: Boolean) = modalState.update { it.copy(showAiWizard = show, aiTestResult = null) }
     fun toggleProfileSheet(show: Boolean) = modalState.update { it.copy(showProfileSheet = show) }
+    fun toggleCheckInMessages(show: Boolean) = modalState.update { it.copy(showCheckInMessages = show) }
+
+    fun toggleGuideOnboarding(show: Boolean) {
+        modalState.update { it.copy(showGuideOnboarding = show) }
+        if (!show) {
+            viewModelScope.launch { repository.setOnboardingCompleted(true) }
+        }
+    }
+
+    fun completeOnboardingWithProfile(profile: ContextProfile) {
+        viewModelScope.launch {
+            repository.saveProfile(profile)
+            repository.setOnboardingCompleted(true)
+            modalState.update { it.copy(showGuideOnboarding = false) }
+            _events.emit(KalaUiEvent.ShowMessage("Welcome to Kalā — profile & predictions calibrated"))
+        }
+    }
 
     fun openDoctorBrief() {
         val dash = uiState.value.dashboard ?: return
@@ -203,7 +338,7 @@ class KalaViewModel @Inject constructor(
             repository.saveProfile(profile)
             repository.setOnboardingCompleted(true)
             modalState.update { it.copy(showProfileSheet = false) }
-            _events.emit(KalaUiEvent.ShowMessage("Context profile updated"))
+            _events.emit(KalaUiEvent.ShowMessage("Context profile updated & predictions refreshed"))
         }
     }
 
@@ -236,10 +371,10 @@ class KalaViewModel @Inject constructor(
         }
     }
 
-    fun switchDecoyIcon(alias: DecoyAlias) {
+    fun switchAppIconStyle(style: AppIconStyle) {
         viewModelScope.launch {
-            repository.switchDecoyIcon(alias)
-            _events.emit(KalaUiEvent.ShowMessage("Launcher icon switched to ${alias.title}"))
+            repository.switchAppIconStyle(style)
+            _events.emit(KalaUiEvent.ShowMessage("App icon updated to ${style.title}"))
         }
     }
 
@@ -286,22 +421,14 @@ class KalaViewModel @Inject constructor(
     fun exportToSaf(uri: Uri) {
         viewModelScope.launch {
             val res = repository.exportToSafUri(uri)
-            _events.emit(
-                KalaUiEvent.ShowMessage(
-                    res.getOrElse { "Export failed: ${it.message}" }
-                )
-            )
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "Export failed: ${it.message}" }))
         }
     }
 
     fun importFromSaf(uri: Uri) {
         viewModelScope.launch {
             val res = repository.importFromSafUri(uri)
-            _events.emit(
-                KalaUiEvent.ShowMessage(
-                    res.getOrElse { "Restore failed: ${it.message}" }
-                )
-            )
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "Restore failed: ${it.message}" }))
         }
     }
 

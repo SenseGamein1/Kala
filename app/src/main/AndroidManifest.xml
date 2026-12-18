@@ -45,7 +45,7 @@
             android:theme="@style/Theme.Kala"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- Primary & Decoy Launcher Aliases -->
+        <!-- App Appearance & Launcher Icon Aliases -->
         <activity-alias
             android:name=".LauncherKala"
             android:enabled="true"

@@ -13,10 +13,22 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricPrompt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -25,9 +37,6 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -38,12 +47,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -52,6 +65,7 @@ import com.google.android.gms.auth.api.identity.Identity
 import com.kala.lunar.ui.KalaUiEvent
 import com.kala.lunar.ui.KalaViewModel
 import com.kala.lunar.ui.calendar.CosmicCalendarScreen
+import com.kala.lunar.ui.components.AiChatDrawerSheet
 import com.kala.lunar.ui.components.CalmBreathingOrbModal
 import com.kala.lunar.ui.components.CosmicBackdrop
 import com.kala.lunar.ui.components.DayInspectorSheet
@@ -60,10 +74,12 @@ import com.kala.lunar.ui.home.HomeScreen
 import com.kala.lunar.ui.insights.InsightsScreen
 import com.kala.lunar.ui.lunar.LunarHeritageScreen
 import com.kala.lunar.ui.settings.AiSetupWizardSheet
+import com.kala.lunar.ui.settings.CheckInMessagesSheet
 import com.kala.lunar.ui.settings.DoctorBriefDialog
 import com.kala.lunar.ui.settings.LockGateScreen
 import com.kala.lunar.ui.settings.ProfileEditorSheet
 import com.kala.lunar.ui.settings.SettingsScreen
+import com.kala.lunar.ui.settings.WelcomeGuideAndContextSheet
 import com.kala.lunar.ui.share.ShareSummaryStudioSheet
 import com.kala.lunar.ui.theme.KalaColors
 import com.kala.lunar.ui.theme.KalaTheme
@@ -83,17 +99,19 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Eliminate window-background overdraw behind Compose CosmicBackdrop
+        window.setBackgroundDrawable(null)
 
         val debugSeed = if (BuildConfig.DEBUG) intent?.getBooleanExtra("seed_demo", false) == true else false
         val debugTab = if (BuildConfig.DEBUG) intent?.getStringExtra("start_tab") else null
-        val debugShare = if (BuildConfig.DEBUG) intent?.getBooleanExtra("open_share", false) == true else false
+        val debugOpenShare = if (BuildConfig.DEBUG) intent?.getBooleanExtra("open_share", false) == true else false
 
         setContent {
             KalaTheme {
                 KalaAppRoot(
                     debugSeed = debugSeed,
                     debugStartTab = debugTab,
-                    debugOpenShare = debugShare,
+                    debugOpenShare = debugOpenShare,
                     onFlagSecureChanged = { secure ->
                         if (secure) {
                             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -195,6 +213,7 @@ private fun KalaAppRoot(
         viewModel.events.collect { ev ->
             when (ev) {
                 is KalaUiEvent.ShowMessage -> snackbarHostState.showSnackbar(ev.message)
+                is KalaUiEvent.SwitchTab -> currentTab = ev.tab
                 is KalaUiEvent.LaunchShareIntent -> {
                     val share = Intent(Intent.ACTION_SEND).apply {
                         type = ev.mimeType
@@ -236,6 +255,8 @@ private fun KalaAppRoot(
         return
     }
 
+    val stateHolder = rememberSaveableStateHolder()
+
     Box(modifier = Modifier.fillMaxSize()) {
         CosmicBackdrop()
 
@@ -243,82 +264,154 @@ private fun KalaAppRoot(
             containerColor = Color.Transparent,
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             bottomBar = {
-                NavigationBar(
-                    containerColor = KalaColors.VelvetSurface.copy(alpha = 0.96f),
-                    modifier = Modifier.border(0.5.dp, KalaColors.IndigoBorder)
-                ) {
-                    KalaTab.entries.forEach { tab ->
-                        val selected = currentTab == tab
-                        NavigationBarItem(
-                            selected = selected,
-                            onClick = { currentTab = tab },
-                            icon = { Icon(tab.icon, contentDescription = tab.label) },
-                            label = { Text(tab.label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = KalaColors.RoseGold,
-                                selectedTextColor = KalaColors.RoseGold,
-                                unselectedIconColor = KalaColors.LavenderMuted,
-                                unselectedTextColor = KalaColors.LavenderMuted,
-                                indicatorColor = KalaColors.IndigoCard
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, KalaColors.ObsidianBg.copy(alpha = 0.94f), KalaColors.ObsidianBg)
                             )
                         )
+                        .navigationBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color(0xFF17112D), Color(0xFF0C0919))
+                                )
+                            )
+                            .border(0.8.dp, KalaColors.IndigoBorder, RoundedCornerShape(28.dp))
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        KalaTab.entries.forEach { tab ->
+                            val selected = currentTab == tab
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { currentTab = tab }
+                                    )
+                                    .padding(vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected) KalaColors.RoseGold else KalaColors.LavenderDim,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = tab.label,
+                                    fontSize = 10.sp,
+                                    color = if (selected) KalaColors.StarlightIvory else KalaColors.LavenderDim
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(if (selected) 4.dp else 0.dp)
+                                        .clip(CircleShape)
+                                        .background(KalaColors.RoseGold)
+                                )
+                            }
+                        }
                     }
                 }
             }
-        ) { innerPadding ->
+        ) { _ ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(innerPadding)
+                    .statusBarsPadding()
             ) {
-                when (currentTab) {
-                    KalaTab.HOME -> HomeScreen(
-                        dashboard = dash,
-                        aiQuery = uiState.aiQuery,
-                        isAiThinking = uiState.isAiThinking,
-                        aiResponse = uiState.aiResponse,
-                        onAiQueryChange = viewModel::updateAiQuery,
-                        onAiSubmit = viewModel::submitAiQuery,
-                        onConfirmAiAction = viewModel::confirmAiAction,
-                        onDismissAiResponse = viewModel::dismissAiResponse,
-                        onOpenQuickLog = { viewModel.openLogger(dash.todayEpochDay) },
-                        onOpenBreathing = { viewModel.toggleBreathingOrb(true) },
-                        onOpenShareStudio = { viewModel.toggleShareStudio(true) },
-                        onOpenProfileSheet = { viewModel.toggleProfileSheet(true) },
-                        onOpenDoctorBrief = viewModel::openDoctorBrief
-                    )
-                    KalaTab.CALENDAR -> CosmicCalendarScreen(
-                        dashboard = dash,
-                        onSelectDate = viewModel::openInspector
-                    )
-                    KalaTab.INSIGHTS -> InsightsScreen(
-                        dashboard = dash,
-                        onOpenDoctorBrief = viewModel::openDoctorBrief
-                    )
-                    KalaTab.LUNAR -> LunarHeritageScreen(
-                        dashboard = dash,
-                        onToggleChandraKala = viewModel::setShowChandraKala
-                    )
-                    KalaTab.SETTINGS -> SettingsScreen(
-                        dashboard = dash,
-                        onOpenProfileSheet = { viewModel.toggleProfileSheet(true) },
-                        onOpenAiWizard = { viewModel.toggleAiWizard(true) },
-                        onSwitchDecoyIcon = viewModel::switchDecoyIcon,
-                        onUpdateNotifications = viewModel::updateNotifications,
-                        onToggleBiometric = viewModel::setBiometricLock,
-                        onSetPin = viewModel::setPin,
-                        onToggleFlagSecure = viewModel::setFlagSecure,
-                        onBackupDriveNow = { viewModel.triggerDriveAction("BACKUP") },
-                        onRestoreDriveNow = { viewModel.triggerDriveAction("RESTORE") },
-                        onToggleDriveWifiOnly = viewModel::setDriveWifiOnly,
-                        onExportSaf = { safExportLauncher.launch("Kala_Cycle_Journal.md") },
-                        onImportSaf = { safImportLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) }
-                    )
+                stateHolder.SaveableStateProvider(currentTab.route) {
+                    when (currentTab) {
+                        KalaTab.HOME -> HomeScreen(
+                            dashboard = dash,
+                            aiQuery = uiState.aiQuery,
+                            isAiThinking = uiState.isAiThinking,
+                            isRefreshingWisdom = uiState.isRefreshingWisdom,
+                            aiResponse = uiState.aiResponse,
+                            onAiQueryChange = viewModel::updateAiQuery,
+                            onAiSubmit = viewModel::submitAiQuery,
+                            onConfirmAiAction = viewModel::confirmAiAction,
+                            onDismissAiResponse = viewModel::dismissAiResponse,
+                            onOpenChatDrawer = { viewModel.toggleAiChatDrawer(true) },
+                            onOpenAiSetup = { viewModel.toggleAiWizard(true) },
+                            onRefreshWisdom = viewModel::refreshDailyWisdom,
+                            onIncrementHydration = viewModel::incrementTodayHydration,
+                            onOpenCheckInMessages = { viewModel.toggleCheckInMessages(true) },
+                            onOpenQuickLog = { viewModel.openLogger(dash.todayEpochDay) },
+                            onOpenBreathing = { viewModel.toggleBreathingOrb(true) },
+                            onOpenShareStudio = { viewModel.toggleShareStudio(true) },
+                            onOpenProfileSheet = { viewModel.toggleProfileSheet(true) },
+                            onOpenGuide = { viewModel.toggleGuideOnboarding(true) },
+                            onOpenDoctorBrief = viewModel::openDoctorBrief
+                        )
+                        KalaTab.CALENDAR -> CosmicCalendarScreen(
+                            dashboard = dash,
+                            selectedEpochDay = uiState.inspectorEpochDay,
+                            onSelectDate = viewModel::openInspector
+                        )
+                        KalaTab.INSIGHTS -> InsightsScreen(
+                            dashboard = dash,
+                            onToggleCycleSkipped = viewModel::toggleCycleSkipped,
+                            onDeleteCycle = viewModel::deleteCycle,
+                            onOpenDoctorBrief = viewModel::openDoctorBrief
+                        )
+                        KalaTab.LUNAR -> LunarHeritageScreen(
+                            dashboard = dash,
+                            onToggleChandraKala = viewModel::setShowChandraKala
+                        )
+                        KalaTab.SETTINGS -> SettingsScreen(
+                            dashboard = dash,
+                            onOpenProfileSheet = { viewModel.toggleProfileSheet(true) },
+                            onOpenGuide = { viewModel.toggleGuideOnboarding(true) },
+                            onOpenAiWizard = { viewModel.toggleAiWizard(true) },
+                            onSwitchAppIconStyle = viewModel::switchAppIconStyle,
+                            onUpdateNotifications = viewModel::updateNotifications,
+                            onToggleBiometric = viewModel::setBiometricLock,
+                            onSetPin = viewModel::setPin,
+                            onToggleFlagSecure = viewModel::setFlagSecure,
+                            onBackupDriveNow = { viewModel.triggerDriveAction("BACKUP") },
+                            onRestoreDriveNow = { viewModel.triggerDriveAction("RESTORE") },
+                            onToggleDriveWifiOnly = viewModel::setDriveWifiOnly,
+                            onExportSaf = { safExportLauncher.launch("Kala_Cycle_Journal.md") },
+                            onImportSaf = { safImportLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) }
+                        )
+                    }
                 }
             }
         }
 
         // Modal Sheets & Dialogs
+        if (uiState.showAiChatDrawer) {
+            AiChatDrawerSheet(
+                history = uiState.aiChatHistory,
+                query = uiState.aiQuery,
+                isThinking = uiState.isAiThinking,
+                cloudAiEnabled = dash.settings.cloudAiEnabled,
+                onQueryChange = viewModel::updateAiQuery,
+                onSubmit = viewModel::submitAiQuery,
+                onConfirmAction = viewModel::confirmAiAction,
+                onClearChat = viewModel::clearAiChat,
+                onOpenAiSetup = {
+                    viewModel.toggleAiChatDrawer(false)
+                    viewModel.toggleAiWizard(true)
+                },
+                onDismiss = { viewModel.toggleAiChatDrawer(false) }
+            )
+        }
+
         uiState.inspectorEpochDay?.let { day ->
             DayInspectorSheet(
                 epochDay = day,
@@ -327,7 +420,9 @@ private fun KalaAppRoot(
                 cycles = dash.cycles,
                 existingLog = dash.logsByDay[day],
                 onMarkDayOne = viewModel::markDayOne,
+                onMarkBleedEnd = viewModel::markBleedEnd,
                 onMarkPreBleedOnly = viewModel::markPreBleedOnly,
+                onQuickSaveLog = viewModel::saveDailyLog,
                 onOpenFullLogger = viewModel::openLogger,
                 onDismiss = viewModel::closeInspector
             )
@@ -361,8 +456,28 @@ private fun KalaAppRoot(
         if (uiState.showProfileSheet) {
             ProfileEditorSheet(
                 initial = dash.profile,
+                isAnalyzing = uiState.isAnalyzingContext,
+                onAnalyzeStory = viewModel::analyzeAndSaveContextStory,
                 onSave = viewModel::saveProfile,
                 onDismiss = { viewModel.toggleProfileSheet(false) }
+            )
+        }
+
+        if (uiState.showGuideOnboarding) {
+            WelcomeGuideAndContextSheet(
+                initialProfile = dash.profile,
+                isAnalyzing = uiState.isAnalyzingContext,
+                onAnalyzeStory = viewModel::analyzeAndSaveContextStory,
+                onOpenAiWizard = { viewModel.toggleAiWizard(true) },
+                onComplete = viewModel::completeOnboardingWithProfile,
+                onDismiss = { viewModel.toggleGuideOnboarding(false) }
+            )
+        }
+
+        if (uiState.showCheckInMessages) {
+            CheckInMessagesSheet(
+                wisdom = dash.dailyWisdom,
+                onDismiss = { viewModel.toggleCheckInMessages(false) }
             )
         }
 

@@ -10,24 +10,27 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kala.lunar.domain.model.AiProvider
+import com.kala.lunar.domain.model.DailyWisdomBundle
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import javax.inject.Inject
 import javax.inject.Singleton
 
 private val Context.kalaDataStore: DataStore<Preferences> by preferencesDataStore(name = "kala_prefs")
 
-enum class DecoyAlias(
+enum class AppIconStyle(
     val aliasClassName: String,
     val title: String,
     val subtitle: String
 ) {
-    KALA("com.kala.lunar.LauncherKala", "Kalā", "Crescent moon & pearl"),
-    TITHI("com.kala.lunar.LauncherTithi", "Tithi", "Minimal lunar calendar"),
-    ALMANAC("com.kala.lunar.LauncherAlmanac", "Almanac", "Compass star guide"),
-    SKYNOTES("com.kala.lunar.LauncherSkyNotes", "SkyNotes", "Constellation journal")
+    KALA("com.kala.lunar.LauncherKala", "Kalā", "Crescent & pearl"),
+    TITHI("com.kala.lunar.LauncherTithi", "Tithi", "Lunar calendar"),
+    ALMANAC("com.kala.lunar.LauncherAlmanac", "Almanac", "Compass star"),
+    SKYNOTES("com.kala.lunar.LauncherSkyNotes", "SkyNotes", "Constellation")
 }
 
 data class KalaSettings(
@@ -36,7 +39,7 @@ data class KalaSettings(
     val geminiApiKey: String = "",
     val openRouterApiKey: String = "",
     val aiModelId: String = AiProvider.GEMINI.defaultModel,
-    val activeAlias: DecoyAlias = DecoyAlias.KALA,
+    val activeIconStyle: AppIconStyle = AppIconStyle.KALA,
     val notificationsEnabled: Boolean = true,
     val ultraDiscreetNotifications: Boolean = true,
     val customNotificationText: String = "",
@@ -50,20 +53,23 @@ data class KalaSettings(
     val driveWifiOnly: Boolean = true,
     val lastBackupEpochMs: Long = 0L,
     val lastBackupStatus: String = "Not synced yet",
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    val cachedWisdom: DailyWisdomBundle? = null
 )
 
 @Singleton
 class KalaPreferences @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
+    private val json = Json { ignoreUnknownKeys = true }
+
     private object Keys {
         val CLOUD_AI_ENABLED = booleanPreferencesKey("cloud_ai_enabled")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
         val OPENROUTER_API_KEY = stringPreferencesKey("openrouter_api_key")
         val AI_MODEL_ID = stringPreferencesKey("ai_model_id")
-        val ACTIVE_ALIAS = stringPreferencesKey("active_alias")
+        val ACTIVE_ICON_STYLE = stringPreferencesKey("active_alias")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ULTRA_DISCREET_NOTIF = booleanPreferencesKey("ultra_discreet_notif")
         val CUSTOM_NOTIF_TEXT = stringPreferencesKey("custom_notif_text")
@@ -78,15 +84,19 @@ class KalaPreferences @Inject constructor(
         val LAST_BACKUP_MS = longPreferencesKey("last_backup_ms")
         val LAST_BACKUP_STATUS = stringPreferencesKey("last_backup_status")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val CACHED_WISDOM_JSON = stringPreferencesKey("cached_wisdom_json")
     }
 
     val settingsFlow: Flow<KalaSettings> = context.kalaDataStore.data.map { p ->
         val provider = runCatching {
             AiProvider.valueOf(p[Keys.AI_PROVIDER] ?: AiProvider.GEMINI.name)
         }.getOrDefault(AiProvider.GEMINI)
-        val alias = runCatching {
-            DecoyAlias.valueOf(p[Keys.ACTIVE_ALIAS] ?: DecoyAlias.KALA.name)
-        }.getOrDefault(DecoyAlias.KALA)
+        val iconStyle = runCatching {
+            AppIconStyle.valueOf(p[Keys.ACTIVE_ICON_STYLE] ?: AppIconStyle.KALA.name)
+        }.getOrDefault(AppIconStyle.KALA)
+        val wisdom = p[Keys.CACHED_WISDOM_JSON]?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { json.decodeFromString<DailyWisdomBundle>(raw) }.getOrNull()
+        }
 
         KalaSettings(
             cloudAiEnabled = p[Keys.CLOUD_AI_ENABLED] ?: false,
@@ -94,7 +104,7 @@ class KalaPreferences @Inject constructor(
             geminiApiKey = p[Keys.GEMINI_API_KEY] ?: "",
             openRouterApiKey = p[Keys.OPENROUTER_API_KEY] ?: "",
             aiModelId = p[Keys.AI_MODEL_ID] ?: provider.defaultModel,
-            activeAlias = alias,
+            activeIconStyle = iconStyle,
             notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
             ultraDiscreetNotifications = p[Keys.ULTRA_DISCREET_NOTIF] ?: true,
             customNotificationText = p[Keys.CUSTOM_NOTIF_TEXT] ?: "",
@@ -108,7 +118,8 @@ class KalaPreferences @Inject constructor(
             driveWifiOnly = p[Keys.DRIVE_WIFI_ONLY] ?: true,
             lastBackupEpochMs = p[Keys.LAST_BACKUP_MS] ?: 0L,
             lastBackupStatus = p[Keys.LAST_BACKUP_STATUS] ?: "Not synced yet",
-            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false
+            onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
+            cachedWisdom = wisdom
         )
     }
 
@@ -128,8 +139,8 @@ class KalaPreferences @Inject constructor(
         }
     }
 
-    suspend fun setActiveAlias(alias: DecoyAlias) {
-        context.kalaDataStore.edit { it[Keys.ACTIVE_ALIAS] = alias.name }
+    suspend fun setActiveIconStyle(style: AppIconStyle) {
+        context.kalaDataStore.edit { it[Keys.ACTIVE_ICON_STYLE] = style.name }
     }
 
     suspend fun updateNotifications(enabled: Boolean, ultraDiscreet: Boolean, customText: String) {
@@ -175,6 +186,10 @@ class KalaPreferences @Inject constructor(
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.kalaDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun saveCachedWisdom(bundle: DailyWisdomBundle) {
+        context.kalaDataStore.edit { it[Keys.CACHED_WISDOM_JSON] = json.encodeToString(bundle) }
     }
 
     fun verifyPin(rawPin: String, storedHash: String): Boolean {

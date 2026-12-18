@@ -56,7 +56,7 @@
     </td>
     <td align="center" width="33%">
       <img src="docs/screenshots/06_vault_settings.png" alt="Backup and Discretion Vault" width="230" /><br/>
-      <sub><b>Vault, Drive & Discretion</b><br/>Decoy Icons, Stealth Alerts & .md Sync</sub>
+      <sub><b>Vault, Drive & Appearance</b><br/>Custom Icons, Poetic Alerts & .md Sync</sub>
     </td>
   </tr>
 </table>
@@ -71,9 +71,10 @@
 - **Rich One-Tap Logger:** Flow intensity, coin-scaled clot tracker (`< ₹5`, `₹5–₹10`, `> ₹10`), cramp intensity & location, mood tags, energy, stress, sleep, hydration, and notes.
 - **Quiet Medical Red-Flag Sentinel & Doctor Brief:** Calmly highlights clinical thresholds and compiles an objective 6-cycle **Doctor Visit Brief** in one tap.
 
-### Companion Mode & Hybrid AI Command Dock
-- **Natural-Language Dock:** Type *"Cramps yesterday, bleeding started tonight"* or *"Feeling low energy and had 2 small clots today"* for a **1-tap Confirm Action Card**, or ask *"What special thing should I do tonight?"*
-- **In-Person & Long-Distance Playbooks:** Daily *"How She's Likely Feeling"* and *"Thoughtful Things to Do Today"* cards tailored to proximity, lifestyle, and personal comfort preferences.
+### Companion Mode, Full-App AI Dock & Daily Wisdom
+- **Natural-Language AI Dock & Multi-Turn Chat:** Type *"Cramps yesterday, bleeding started tonight"*, *"Push prediction +3 days due to exam stress"*, or *"She's 20 preparing for NEET, loves ginger tea"* to log symptoms, calibrate predictions, update the Context Profile, or open screens in 1 tap.
+- **Daily AI Tips & Life-Cycle Facts:** Dedicated section generating phase-tuned wellness tips, science-backed cycle physiology facts, and life-rhythm insights, plus a 1-tap **Gentle Check-In Messages** composer.
+- **In-Person & Long-Distance Playbooks:** Daily *"How She's Likely Feeling"* and *"Thoughtful Things to Do Today"* cards tailored to exact age, proximity, lifestyle stressors, and personal comfort preferences.
 - **100% Offline Engine + Optional BYOK Cloud AI:** Works completely offline via deterministic local parsing; optionally connect a free **Google AI Studio (Gemini)** or **OpenRouter** key with automatic silent fallback.
 
 ### Pure Astronomical *Tithi*, *Chandra Kalā* & Visualizations
@@ -83,7 +84,7 @@
 
 ### Discretion, Privacy & Lossless Dual-Format Backup
 - **Human-Readable + Machine-Restorable Markdown (`Kala_Cycle_Journal.md`):** Single-file backup combining a readable Markdown table journal with a SHA-256 checksummed JSON restore block—syncs via minimal `drive.file` Google Drive scope or offline via Storage Access Framework.
-- **Discretion & Security Suite:** Switchable decoy launcher icons (*Kalā*, *Tithi*, *Almanac*, *SkyNotes*), poetic stealth notifications, Biometric/4-digit PIN lock, `FLAG_SECURE` screenshot blocking, and a zero-sensitive-text Jetpack Glance home-screen widget.
+- **App Appearance & Privacy Suite:** Customizable home-screen launcher icons (*Kalā*, *Tithi*, *Almanac*, *SkyNotes*), poetic notifications, Biometric/4-digit PIN lock, `FLAG_SECURE` screenshot blocking, and a zero-sensitive-text Jetpack Glance home-screen widget.
 - **Shareable Summary Studio:** Export customizable **9:16 mobile PNG** cards or **A4 PDF** briefs in *Cosmic Night* or *Warm Pastel* themes.
 
 ---

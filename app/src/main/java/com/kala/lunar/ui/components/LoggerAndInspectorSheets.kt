@@ -41,6 +41,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
+import com.kala.lunar.domain.ai.CareKnowledgeEngine
 import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
 import com.kala.lunar.domain.model.ClotSize
 import com.kala.lunar.domain.model.ContextProfile
@@ -53,7 +54,7 @@ import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun DayInspectorSheet(
     epochDay: Long,
@@ -62,7 +63,9 @@ fun DayInspectorSheet(
     cycles: List<CycleRecord>,
     existingLog: DailyLogRecord?,
     onMarkDayOne: (Long) -> Unit,
+    onMarkBleedEnd: (Long) -> Unit,
     onMarkPreBleedOnly: (Long) -> Unit,
+    onQuickSaveLog: (DailyLogRecord) -> Unit,
     onOpenFullLogger: (Long) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -72,10 +75,14 @@ fun DayInspectorSheet(
     val lunar = remember(epochDay, profile.longitude, profile.timeZoneOffsetHours) {
         MeeusLunarCalculator.calculateForDate(epochDay, profile.longitude, profile.timeZoneOffsetHours)
     }
+    val dateForecast = remember(epochDay, prediction, profile, lunar) {
+        CareKnowledgeEngine.forecastForDate(epochDay, prediction, profile, lunar)
+    }
 
     val matchingCycle = cycles.lastOrNull { it.startEpochDay <= epochDay }
     val cycleDay = matchingCycle?.let { (epochDay - it.startEpochDay).toInt() + 1 }
     val isMarkedDayOne = cycles.any { it.startEpochDay == epochDay }
+    val isMarkedBleedEnd = cycles.any { it.bleedEndEpochDay == epochDay }
     val isPreBleedOnly = existingLog?.isPreBleedSpotting == true
 
     ModalBottomSheet(
@@ -87,6 +94,7 @@ fun DayInspectorSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp)
         ) {
             Row(
@@ -112,14 +120,30 @@ fun DayInspectorSheet(
                 )
             }
 
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Date-specific forecast & care cue (works for past, today, and future dates!)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(KalaColors.IndigoElevated.copy(alpha = 0.7f))
+                    .border(0.7.dp, KalaColors.RoseGold.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                    .padding(12.dp)
+            ) {
+                Text("Date Rhythm & Care Forecast", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(dateForecast, style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+            }
+
             Spacer(modifier = Modifier.height(14.dp))
 
-            // 1-Tap Day 1 vs Pre-Bleed Cramps/Spotting toggle
+            // 1-Tap Day 1, Bleed End & Pre-Bleed Classification
             Text("Bleeding Classification", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Button(
                     onClick = { onMarkDayOne(epochDay) },
@@ -130,23 +154,66 @@ fun DayInspectorSheet(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = if (isMarkedDayOne) "✓ Marked Day 1" else "Mark as Day 1",
+                        text = if (isMarkedDayOne) "✓ Day 1" else "Mark Day 1",
                         color = KalaColors.StarlightIvory
                     )
                 }
                 OutlinedButton(
-                    onClick = { onMarkPreBleedOnly(epochDay) },
+                    onClick = { onMarkBleedEnd(epochDay) },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = if (isPreBleedOnly) "✓ Pre-Bleed Only" else "Pre-Bleed / Spotting",
-                        color = if (isPreBleedOnly) KalaColors.PhaseFollicular else KalaColors.LavenderMuted
+                        text = if (isMarkedBleedEnd) "✓ Bleed End" else "Bleed End",
+                        color = if (isMarkedBleedEnd) KalaColors.PhaseOvulatory else KalaColors.LavenderMuted
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = { onMarkPreBleedOnly(epochDay) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = if (isPreBleedOnly) "✓ Pre-Bleed Cramps / Spotting Only" else "Mark Pre-Bleed Cramps / Spotting Only",
+                    color = if (isPreBleedOnly) KalaColors.PhaseFollicular else KalaColors.LavenderMuted
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Quick 1-Tap Symptom & Mood Pills
+            Text("Quick 1-Tap Log", style = MaterialTheme.typography.labelMedium, color = KalaColors.LavenderMuted)
+            Spacer(modifier = Modifier.height(6.dp))
+            val curLog = existingLog ?: DailyLogRecord(epochDay = epochDay)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val quickTags = listOf("Cramps 5/10", "Tender", "Calm", "Tired", "High Stress")
+                quickTags.forEach { qTag ->
+                    val active = when (qTag) {
+                        "Cramps 5/10" -> curLog.crampIntensity >= 5
+                        "High Stress" -> curLog.stressLevel >= 4
+                        else -> qTag in curLog.moodTags
+                    }
+                    FilterChip(
+                        selected = active,
+                        onClick = {
+                            val updated = when (qTag) {
+                                "Cramps 5/10" -> curLog.copy(crampIntensity = if (active) 0 else 5)
+                                "High Stress" -> curLog.copy(stressLevel = if (active) 2 else 4)
+                                else -> {
+                                    val newMoods = if (active) curLog.moodTags - qTag else (curLog.moodTags + qTag).distinct()
+                                    curLog.copy(moodTags = newMoods)
+                                }
+                            }
+                            onQuickSaveLog(updated)
+                        },
+                        label = { Text(qTag) }
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             // Summary of logged details
             Column(
@@ -161,7 +228,7 @@ fun DayInspectorSheet(
                 Spacer(modifier = Modifier.height(6.dp))
                 if (existingLog == null) {
                     Text(
-                        "No symptoms logged for this date yet. Tap below to record flow, clots, cramps, or mood.",
+                        "No symptoms logged for this date yet. Tap quick pills above or open the full logger.",
                         style = MaterialTheme.typography.bodySmall
                     )
                 } else {

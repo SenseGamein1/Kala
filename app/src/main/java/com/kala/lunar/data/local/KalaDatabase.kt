@@ -18,7 +18,7 @@ import com.kala.lunar.data.local.entity.DailyLogEntity
         DailyLogEntity::class,
         ContextProfileEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 abstract class KalaDatabase : RoomDatabase() {
@@ -30,10 +30,11 @@ abstract class KalaDatabase : RoomDatabase() {
     companion object {
         const val DATABASE_NAME = "kala_lunar.db"
 
-        // Explicit no-op scaffold illustrating zero-data-loss migration discipline for future versions
-        val MIGRATION_1_1 = object : Migration(1, 1) {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Schema v1 baseline
+                db.execSQL("ALTER TABLE context_profile ADD COLUMN exactAge INTEGER NOT NULL DEFAULT 21")
+                db.execSQL("ALTER TABLE context_profile ADD COLUMN rawContextStory TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE context_profile ADD COLUMN aiContextSummary TEXT NOT NULL DEFAULT ''")
             }
         }
     }

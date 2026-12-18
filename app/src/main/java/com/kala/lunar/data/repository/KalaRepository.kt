@@ -17,7 +17,7 @@ import com.kala.lunar.data.local.entity.CycleEntity
 import com.kala.lunar.data.local.entity.DailyLogEntity
 import com.kala.lunar.data.notification.DiscretionManager
 import com.kala.lunar.data.notification.StealthNotificationWorker
-import com.kala.lunar.data.preferences.DecoyAlias
+import com.kala.lunar.data.preferences.AppIconStyle
 import com.kala.lunar.data.preferences.KalaPreferences
 import com.kala.lunar.data.preferences.KalaSettings
 import com.kala.lunar.domain.ai.CareKnowledgeEngine
@@ -30,6 +30,7 @@ import com.kala.lunar.domain.cycle.AdaptiveCyclePredictor
 import com.kala.lunar.domain.cycle.HormoneCurveEngine
 import com.kala.lunar.domain.cycle.RedFlagSentinel
 import com.kala.lunar.domain.model.AiAssistantResponse
+import com.kala.lunar.domain.model.AiChatTurn
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ChandraKalaInsight
@@ -38,11 +39,13 @@ import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
 import com.kala.lunar.domain.model.CycleVariabilitySummary
 import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.DailyWisdomBundle
 import com.kala.lunar.domain.model.FeelingForecast
 import com.kala.lunar.domain.model.FlowIntensity
 import com.kala.lunar.domain.model.HormonePoint
 import com.kala.lunar.domain.model.KalaBackupPayload
 import com.kala.lunar.domain.model.LunarSnapshot
+import com.kala.lunar.domain.model.ProposedActionType
 import com.kala.lunar.domain.model.RedFlagAlert
 import com.kala.lunar.domain.model.ThoughtfulAction
 import com.kala.lunar.widget.LunarGlanceWidget
@@ -51,10 +54,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
 import javax.inject.Inject
 import javax.inject.Singleton
+
+@Immutable
+data class CalendarMonthData(
+    val yearMonthKey: Int,
+    val title: String,
+    val firstDayOffset: Int,
+    val epochDays: LongArray,
+    val dayNumbers: IntArray,
+    val phaseFractions: FloatArray,
+    val menstrualFlags: BooleanArray,
+    val fertileFlags: BooleanArray,
+    val noteFlags: ByteArray // 0 = none, 1 = note/symptom, 2 = clot
+)
 
 @Immutable
 data class KalaDashboardSnapshot(
@@ -71,6 +90,8 @@ data class KalaDashboardSnapshot(
     val redFlags: List<RedFlagAlert>,
     val variability: CycleVariabilitySummary,
     val hormoneCurve: List<HormonePoint>,
+    val calendarMonths: List<CalendarMonthData>,
+    val dailyWisdom: DailyWisdomBundle,
     val settings: KalaSettings
 )
 
@@ -119,6 +140,17 @@ class KalaRepository @Inject constructor(
             bleedLength = prediction.expectedBleedLength
         )
 
+        val calendarMonths = precomputeCalendarMonths(
+            todayEpochDay = today,
+            profile = profile,
+            cycles = cycles,
+            logsByDay = logsByDay,
+            prediction = prediction
+        )
+
+        val dailyWisdom = settings.cachedWisdom?.takeIf { it.generatedEpochDay == today }
+            ?: CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, today)
+
         KalaDashboardSnapshot(
             todayEpochDay = today,
             profile = profile,
@@ -133,8 +165,81 @@ class KalaRepository @Inject constructor(
             redFlags = alerts,
             variability = variability,
             hormoneCurve = hormoneCurve,
+            calendarMonths = calendarMonths,
+            dailyWisdom = dailyWisdom,
             settings = settings
         )
+    }.flowOn(Dispatchers.Default)
+
+    private fun precomputeCalendarMonths(
+        todayEpochDay: Long,
+        profile: ContextProfile,
+        cycles: List<CycleRecord>,
+        logsByDay: Map<Long, DailyLogRecord>,
+        prediction: CyclePrediction
+    ): List<CalendarMonthData> {
+        val menstrualDays = HashSet<Long>()
+        val bleedLen = prediction.expectedBleedLength
+        cycles.forEach { cycle ->
+            val end = cycle.bleedEndEpochDay ?: (cycle.startEpochDay + bleedLen - 1)
+            for (d in cycle.startEpochDay..end) menstrualDays.add(d)
+        }
+        logsByDay.values.forEach { log ->
+            if (!log.isPreBleedSpotting &&
+                (log.flow == FlowIntensity.LIGHT || log.flow == FlowIntensity.MEDIUM || log.flow == FlowIntensity.HEAVY)
+            ) {
+                menstrualDays.add(log.epochDay)
+            }
+        }
+        val predStart = prediction.predictedNextStartEpochDay
+        for (d in predStart until (predStart + bleedLen)) menstrualDays.add(d)
+        val fertileRange = prediction.fertileStartEpochDay..prediction.fertileEndEpochDay
+
+        val currentYm = YearMonth.from(LocalDate.ofEpochDay(todayEpochDay))
+        val fmt = DateTimeFormatter.ofPattern("MMMM yyyy")
+
+        return (-9..5).map { offset ->
+            val ym = currentYm.plusMonths(offset.toLong())
+            val len = ym.lengthOfMonth()
+            val epochDays = LongArray(len)
+            val dayNumbers = IntArray(len)
+            val phaseFractions = FloatArray(len)
+            val menstrualFlags = BooleanArray(len)
+            val fertileFlags = BooleanArray(len)
+            val noteFlags = ByteArray(len)
+
+            for (i in 0 until len) {
+                val dayNum = i + 1
+                val eDay = ym.atDay(dayNum).toEpochDay()
+                epochDays[i] = eDay
+                dayNumbers[i] = dayNum
+                phaseFractions[i] = MeeusLunarCalculator.calculateForDate(
+                    epochDay = eDay,
+                    longitudeDeg = profile.longitude,
+                    timeZoneOffsetHours = profile.timeZoneOffsetHours
+                ).phaseFraction.toFloat()
+                menstrualFlags[i] = eDay in menstrualDays
+                fertileFlags[i] = eDay in fertileRange
+                val log = logsByDay[eDay]
+                noteFlags[i] = when {
+                    log != null && log.clotCount > 0 -> 2
+                    log != null && (log.crampIntensity > 0 || log.moodTags.isNotEmpty() || log.notes.isNotBlank() || log.isPreBleedSpotting) -> 1
+                    else -> 0
+                }
+            }
+
+            CalendarMonthData(
+                yearMonthKey = ym.year * 12 + ym.monthValue,
+                title = ym.format(fmt),
+                firstDayOffset = ym.atDay(1).dayOfWeek.value - 1,
+                epochDays = epochDays,
+                dayNumbers = dayNumbers,
+                phaseFractions = phaseFractions,
+                menstrualFlags = menstrualFlags,
+                fertileFlags = fertileFlags,
+                noteFlags = noteFlags
+            )
+        }
     }
 
     suspend fun ensureDefaultsAndSchedules() {
@@ -238,6 +343,33 @@ class KalaRepository @Inject constructor(
         onDataMutated()
     }
 
+    suspend fun markBleedEnd(epochDay: Long) {
+        val cycles = cycleDao.getAllOnce().map { it.toDomain() }.sortedBy { it.startEpochDay }
+        val active = cycles.lastOrNull { it.startEpochDay <= epochDay } ?: return
+        if ((epochDay - active.startEpochDay) in 0..12) {
+            cycleDao.upsert(
+                CycleEntity.fromDomain(
+                    active.copy(
+                        bleedEndEpochDay = epochDay,
+                        updatedAt = System.currentTimeMillis()
+                    )
+                )
+            )
+            onDataMutated()
+        }
+    }
+
+    suspend fun deleteCycle(cycleId: Long) {
+        cycleDao.deleteById(cycleId)
+        onDataMutated()
+    }
+
+    suspend fun incrementTodayHydration() {
+        val today = LocalDate.now().toEpochDay()
+        val existing = dailyLogDao.getByDay(today)?.toDomain() ?: DailyLogRecord(epochDay = today)
+        saveDailyLog(existing.copy(hydrationCups = (existing.hydrationCups + 1).coerceAtMost(20)))
+    }
+
     suspend fun toggleIntentionalSkippedCycle(cycleId: Long) {
         val cycles = cycleDao.getAllOnce().map { it.toDomain() }
         val target = cycles.firstOrNull { it.id == cycleId } ?: return
@@ -252,11 +384,16 @@ class KalaRepository @Inject constructor(
         onDataMutated()
     }
 
-    suspend fun askAssistant(query: String, snapshot: KalaDashboardSnapshot): AiAssistantResponse {
+    suspend fun askAssistant(
+        query: String,
+        history: List<AiChatTurn>,
+        snapshot: KalaDashboardSnapshot
+    ): AiAssistantResponse {
         val s = snapshot.settings
         val apiKey = if (s.aiProvider == AiProvider.GEMINI) s.geminiApiKey else s.openRouterApiKey
         return hybridAi.processInput(
             query = query,
+            history = history,
             todayEpochDay = snapshot.todayEpochDay,
             prediction = snapshot.prediction,
             cycles = snapshot.cycles,
@@ -270,9 +407,71 @@ class KalaRepository @Inject constructor(
         )
     }
 
+    suspend fun analyzeContextWithAi(rawText: String, baseProfile: ContextProfile): ContextProfile {
+        val s = preferences.settingsFlow.first()
+        val apiKey = if (s.aiProvider == AiProvider.GEMINI) s.geminiApiKey else s.openRouterApiKey
+        return hybridAi.analyzeContext(
+            rawText = rawText,
+            baseProfile = baseProfile,
+            cloudEnabled = s.cloudAiEnabled,
+            provider = s.aiProvider,
+            apiKey = apiKey,
+            modelId = s.aiModelId
+        )
+    }
+
+    suspend fun refreshDailyWisdom(snapshot: KalaDashboardSnapshot): DailyWisdomBundle {
+        val s = snapshot.settings
+        val apiKey = if (s.aiProvider == AiProvider.GEMINI) s.geminiApiKey else s.openRouterApiKey
+        val bundle = hybridAi.generateDailyWisdom(
+            todayEpochDay = snapshot.todayEpochDay,
+            prediction = snapshot.prediction,
+            profile = snapshot.profile,
+            lunar = snapshot.lunarToday,
+            cloudEnabled = s.cloudAiEnabled,
+            provider = s.aiProvider,
+            apiKey = apiKey,
+            modelId = s.aiModelId
+        )
+        preferences.saveCachedWisdom(bundle)
+        return bundle
+    }
+
     suspend fun applyAiProposedAction(action: AiProposedAction) {
+        when (action.actionType) {
+            ProposedActionType.UPDATE_CONTEXT_PROFILE -> {
+                action.updatedProfile?.let { saveProfile(it) }
+                return
+            }
+            ProposedActionType.ADJUST_PREDICTION -> {
+                val profile = profileDao.getProfileOnce()?.toDomain() ?: ContextProfile()
+                if (action.newBaselineLength != null) {
+                    saveProfile(profile.copy(baselineCycleLength = action.newBaselineLength.coerceIn(21, 45)))
+                }
+                val cycles = cycleDao.getAllOnce().map { it.toDomain() }.sortedBy { it.startEpochDay }
+                val active = cycles.lastOrNull()
+                if (active != null) {
+                    cycleDao.upsert(
+                        CycleEntity.fromDomain(
+                            active.copy(
+                                stressAdjusted = active.stressAdjusted || (action.predictionShiftDays ?: 0) > 0,
+                                isIntentionalSkipped = active.isIntentionalSkipped || action.markCycleSkipped,
+                                updatedAt = System.currentTimeMillis()
+                            )
+                        )
+                    )
+                    onDataMutated()
+                }
+                return
+            }
+            ProposedActionType.OPEN_SCREEN, ProposedActionType.ADVICE_ONLY -> return
+            else -> Unit
+        }
+
         if (action.markDayOne) {
             markDayOne(action.targetEpochDay)
+        } else if (action.markBleedEnd) {
+            markBleedEnd(action.targetEpochDay)
         } else if (action.preBleedSpottingOnly) {
             markPreBleedSpottingOnly(action.targetEpochDay)
         }
@@ -294,6 +493,8 @@ class KalaRepository @Inject constructor(
             moodTags = mergedMoods,
             energyLevel = action.energyLevel ?: existing.energyLevel,
             stressLevel = action.stressLevel ?: existing.stressLevel,
+            sleepHours = action.sleepHours ?: existing.sleepHours,
+            hydrationCups = action.hydrationCups ?: existing.hydrationCups,
             isPreBleedSpotting = action.preBleedSpottingOnly || existing.isPreBleedSpotting,
             notes = mergedNotes,
             updatedAt = System.currentTimeMillis()
@@ -315,9 +516,9 @@ class KalaRepository @Inject constructor(
         preferences.updateAiConfig(enabled, provider, geminiKey, openRouterKey, modelId)
     }
 
-    suspend fun switchDecoyIcon(alias: DecoyAlias) {
-        preferences.setActiveAlias(alias)
-        discretionManager.switchLauncherIcon(alias)
+    suspend fun switchAppIconStyle(style: AppIconStyle) {
+        preferences.setActiveIconStyle(style)
+        discretionManager.switchLauncherIcon(style)
     }
 
     suspend fun updateNotificationSettings(enabled: Boolean, ultraDiscreet: Boolean, customText: String) {

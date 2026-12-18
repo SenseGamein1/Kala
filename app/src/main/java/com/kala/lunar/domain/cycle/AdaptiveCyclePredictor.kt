@@ -48,7 +48,7 @@ object AdaptiveCyclePredictor {
             ema.roundToInt().coerceIn(21, 45)
         }
 
-        val iqr = computeIqr(validIntervals, profile.lengthensUnderStress)
+        val iqr = computeIqr(validIntervals, profile.lengthensUnderStress, profile.exactAge)
 
         val completedBleedLengths = sorted.mapNotNull { c ->
             c.bleedEndEpochDay?.let { end -> (end - c.startEpochDay).toInt() + 1 }?.takeIf { it in 2..10 }
@@ -63,14 +63,26 @@ object AdaptiveCyclePredictor {
         val activeStart = activeCycle?.startEpochDay ?: (todayEpochDay - 10)
         val currentCycleDay = ((todayEpochDay - activeStart).toInt() + 1).coerceAtLeast(1)
 
-        // Check active cycle high-stress correlation
+        // Check active cycle high-stress correlation + persistent Context Profile stressors (e.g. NEET/exams/late nights)
         val recentActiveLogs = logs.filter { it.epochDay in activeStart..todayEpochDay }
         val avgStress = if (recentActiveLogs.isNotEmpty()) {
             recentActiveLogs.map { it.stressLevel }.average()
         } else 2.0
-        val highStressShift = if (profile.lengthensUnderStress && avgStress >= 3.6) 2 else 0
+        val contextText = "${profile.lifestyleNotes} ${profile.rawContextStory}".lowercase()
+        val hasChronicContextStressor = listOf(
+            "neet", "jee", "upsc", "exam", "prep", "competitive", "hostel",
+            "night shift", "deadline", "late", "irregular", "pcos", "sleep"
+        ).any { contextText.contains(it) }
+        val activeStressAdjusted = activeCycle?.stressAdjusted == true
 
-        val predictedNextStart = activeStart + expectedCycleLength + (if (highStressShift > 0 && currentCycleDay > expectedCycleLength - 10) 1 else 0)
+        val highStressShift = when {
+            profile.lengthensUnderStress && (avgStress >= 3.6 || activeStressAdjusted) -> 3
+            profile.lengthensUnderStress && hasChronicContextStressor -> 2
+            else -> 0
+        }
+
+        val predictedShift = if (highStressShift >= 3 || (highStressShift > 0 && currentCycleDay > expectedCycleLength - 10)) 1 else 0
+        val predictedNextStart = activeStart + expectedCycleLength + predictedShift
         val halfSpread = max(1, (iqr / 2.0).roundToInt())
         val earlierBaseline = activeStart + max(21, expectedCycleLength - halfSpread)
         val stressExtended = predictedNextStart + max(2, iqr + highStressShift + if (profile.lengthensUnderStress) 1 else 0)
@@ -92,17 +104,22 @@ object AdaptiveCyclePredictor {
         )
 
         val confidenceLabel = when {
-            validIntervals.size >= 4 && iqr <= 3 -> "High Precision (±${halfSpread}d)"
+            validIntervals.size >= 4 && iqr <= 3 && highStressShift == 0 -> "High Precision (±${halfSpread}d)"
             validIntervals.size >= 2 && iqr <= 6 -> "Adaptive Window (±${halfSpread + 1}d)"
             else -> "Stress-Aware Window"
         }
 
         val confidenceExplanation = buildString {
-            append("Weighted baseline of ${expectedCycleLength}d")
+            append("Weighted baseline of ${expectedCycleLength}d (age ${profile.exactAge})")
             if (iqr > 0) append(" with ${iqr}d IQR variance")
             if (ignoredOutliers > 0) append(" ($ignoredOutliers unlogged >50d gap ignored)")
-            if (highStressShift > 0) append(". Recent elevated stress extends the upper window.")
-            else append(".")
+            when {
+                activeStressAdjusted || avgStress >= 3.6 ->
+                    append(". Elevated cycle stress widens the upper prediction window (+${highStressShift}d).")
+                hasChronicContextStressor && profile.lengthensUnderStress ->
+                    append(". Context stressor profile widens the upper window (+${highStressShift}d).")
+                else -> append(".")
+            }
         }
 
         return CyclePrediction(
@@ -238,12 +255,13 @@ object AdaptiveCyclePredictor {
         )
     }
 
-    private fun computeIqr(intervals: List<Int>, lengthensUnderStress: Boolean): Int {
-        if (intervals.size < 3) return if (lengthensUnderStress) 4 else 2
+    private fun computeIqr(intervals: List<Int>, lengthensUnderStress: Boolean, exactAge: Int): Int {
+        val ageFloor = if (exactAge < 20 || exactAge >= 38) 3 else 1
+        if (intervals.size < 3) return if (lengthensUnderStress) max(4, ageFloor) else max(2, ageFloor)
         val sorted = intervals.sorted()
         val q1 = percentile(sorted, 25.0)
         val q3 = percentile(sorted, 75.0)
-        return (q3 - q1).roundToInt().coerceIn(1, 10)
+        return (q3 - q1).roundToInt().coerceIn(ageFloor, 10)
     }
 
     private fun percentile(sorted: List<Int>, p: Double): Double {

@@ -1,12 +1,16 @@
 package com.kala.lunar.domain.ai
 
 import com.kala.lunar.domain.model.AiAssistantResponse
+import com.kala.lunar.domain.model.AiChatTurn
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ClotSize
+import com.kala.lunar.domain.model.CompanionDistance
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
+import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.DailyWisdomBundle
 import com.kala.lunar.domain.model.FlowIntensity
 import com.kala.lunar.domain.model.LunarSnapshot
 import com.kala.lunar.domain.model.ProposedActionType
@@ -14,9 +18,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -40,6 +41,7 @@ private data class CloudStructuredEnvelope(
     val actionType: String = "ADVICE_ONLY",
     val dayOffsetFromToday: Int = 0,
     val markDayOne: Boolean = false,
+    val markBleedEnd: Boolean = false,
     val preBleedSpottingOnly: Boolean = false,
     val flow: String? = null,
     val clotSize: String? = null,
@@ -47,8 +49,36 @@ private data class CloudStructuredEnvelope(
     val crampIntensity: Int? = null,
     val energyLevel: Int? = null,
     val stressLevel: Int? = null,
+    val sleepHours: Float? = null,
+    val hydrationCups: Int? = null,
     val moodTags: List<String> = emptyList(),
+    val predictionShiftDays: Int? = null,
+    val newBaselineLength: Int? = null,
+    val markCycleSkipped: Boolean = false,
+    val targetScreen: String? = null,
+    val profileExactAge: Int? = null,
+    val profileDistance: String? = null,
+    val profileLengthensUnderStress: Boolean? = null,
+    val profileLifestyleNotes: String? = null,
+    val profileComfortFoods: String? = null,
+    val profileCalmingHabits: String? = null,
+    val profileThingsToAvoid: String? = null,
+    val profileAffectionStyle: String? = null,
+    val profileAiSummary: String? = null,
     val summaryLabel: String = ""
+)
+
+@Serializable
+private data class CloudWisdomResponse(
+    val todayTip: String,
+    val cycleFact: String,
+    val lifeRhythmInsight: String,
+    val checkInTone1: String = "Zero-Pressure Warmth",
+    val checkInMsg1: String = "",
+    val checkInTone2: String = "Gentle Care Nudge",
+    val checkInMsg2: String = "",
+    val checkInTone3: String = "Warm Note",
+    val checkInMsg3: String = ""
 )
 
 @Singleton
@@ -56,7 +86,7 @@ class CloudAiClient @Inject constructor() {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS)
+        .readTimeout(24, TimeUnit.SECONDS)
         .build()
 
     private val json = Json {
@@ -98,9 +128,11 @@ class CloudAiClient @Inject constructor() {
         apiKey: String,
         modelId: String,
         query: String,
+        history: List<AiChatTurn>,
         todayEpochDay: Long,
         prediction: CyclePrediction,
         cycles: List<CycleRecord>,
+        todayLog: DailyLogRecord?,
         profile: ContextProfile,
         lunar: LunarSnapshot
     ): Result<AiAssistantResponse> = withContext(Dispatchers.IO) {
@@ -110,18 +142,25 @@ class CloudAiClient @Inject constructor() {
         val recentCycleSummary = cycles.sortedByDescending { it.startEpochDay }.take(6).joinToString("; ") { c ->
             "Start=${LocalDate.ofEpochDay(c.startEpochDay)}" +
                 (c.bleedEndEpochDay?.let { ",BleedDays=${(it - c.startEpochDay) + 1}" } ?: "") +
+                (if (c.stressAdjusted) ",StressAdj" else "") +
                 (if (c.isIntentionalSkipped) ",Skipped" else "")
         }
 
+        val historyText = history.takeLast(6).joinToString("\n") { turn ->
+            "${if (turn.isUser) "User" else "Kalā"}: ${turn.text}"
+        }
+
         val systemPrompt = """
-            You are Kalā, a serene, warm, medically grounded lunar wellness and care-companion assistant.
+            You are Kalā, a deeply empathetic, intelligent, Gemini-grade lunar cycle, wellness, and companion advisor inside an Android app.
+            You can answer ANY question (cycle science, emotional care, nutrition, exam/NEET stress balance, thoughtful date ideas, life tips) AND trigger ANY in-app action via structured JSON!
             Return ONLY valid JSON matching this schema:
             {
-              "replyText": "warm concise helpful answer",
+              "replyText": "warm, insightful, conversational reply (can use bullet points/newlines)",
               "hasAction": true/false,
-              "actionType": "LOG_DAY_ONE_AND_SYMPTOMS" | "LOG_PRE_BLEED_CRAMPS" | "LOG_SYMPTOMS_ONLY" | "ADVICE_ONLY",
-              "dayOffsetFromToday": 0 or -1,
+              "actionType": "LOG_DAY_ONE_AND_SYMPTOMS" | "LOG_BLEED_END" | "LOG_PRE_BLEED_CRAMPS" | "LOG_SYMPTOMS_ONLY" | "ADJUST_PREDICTION" | "UPDATE_CONTEXT_PROFILE" | "OPEN_SCREEN" | "ADVICE_ONLY",
+              "dayOffsetFromToday": 0 or negative integer (e.g. -1 for yesterday),
               "markDayOne": true/false,
+              "markBleedEnd": true/false,
               "preBleedSpottingOnly": true/false,
               "flow": "NONE" | "SPOTTING" | "LIGHT" | "MEDIUM" | "HEAVY" | null,
               "clotSize": "NONE" | "SMALL" | "MEDIUM" | "LARGE" | null,
@@ -129,16 +168,35 @@ class CloudAiClient @Inject constructor() {
               "crampIntensity": 0..10 or null,
               "energyLevel": 1..5 or null,
               "stressLevel": 1..5 or null,
+              "sleepHours": float or null,
+              "hydrationCups": integer or null,
               "moodTags": ["..."],
-              "summaryLabel": "short 1-line action label"
+              "predictionShiftDays": integer or null (e.g. +3 if high exam stress delays cycle),
+              "newBaselineLength": integer or null (21..45),
+              "markCycleSkipped": true/false,
+              "targetScreen": "CALENDAR" | "INSIGHTS" | "LUNAR" | "BREATHING" | "SHARE" | "DOCTOR_BRIEF" | "LOGGER" | "PROFILE" | null,
+              "profileExactAge": integer or null,
+              "profileDistance": "IN_PERSON" | "LONG_DISTANCE" | null,
+              "profileLengthensUnderStress": true/false or null,
+              "profileLifestyleNotes": string or null,
+              "profileComfortFoods": string or null,
+              "profileCalmingHabits": string or null,
+              "profileThingsToAvoid": string or null,
+              "profileAffectionStyle": string or null,
+              "profileAiSummary": string or null,
+              "summaryLabel": "concise 1-line action summary"
             }
-            Context:
-            - Mode: ${profile.mode.label}, Distance: ${profile.distance.label}
-            - Today: ${LocalDate.ofEpochDay(todayEpochDay)} | Cycle Day ${prediction.currentCycleDay} (${prediction.activePhase.title}), Next Window in ${prediction.daysUntilNextPeriod}d
+            Live Context:
+            - Mode: ${profile.mode.label} | Distance: ${profile.distance.label} | Exact Age: ${profile.exactAge}
+            - Today: ${LocalDate.ofEpochDay(todayEpochDay)} | Cycle Day ${prediction.currentCycleDay} (${prediction.activePhase.title}) | Next Window: ${LocalDate.ofEpochDay(prediction.predictedNextStartEpochDay)} (${prediction.daysUntilNextPeriod}d)
+            - Baseline: ${prediction.expectedCycleLength}d (Bleed ${prediction.expectedBleedLength}d, IQR ±${prediction.iqrDays}d) | Stress lengthens: ${profile.lengthensUnderStress}
+            - Lifestyle & Stressors: ${profile.lifestyleNotes} | Raw Story: ${profile.rawContextStory}
+            - Comfort: ${profile.comfortFoodsAndDrinks} | Calming: ${profile.calmingHabits} | Avoid: ${profile.thingsToAvoid} | Affection: ${profile.preferredAffectionStyle}
+            - Today's log: ${todayLog?.let { "Flow=${it.flow.label}, Cramps=${it.crampIntensity}/10, Energy=${it.energyLevel}/5, Stress=${it.stressLevel}/5, Clots=${it.clotCount}" } ?: "None yet"}
             - Moon: ${lunar.tithiName} (${lunar.phaseDisplayName}, ${lunar.illuminationPercent}% lit)
-            - Lifestyle: ${profile.lifestyleNotes} | Comfort: ${profile.comfortFoodsAndDrinks} | Avoid: ${profile.thingsToAvoid}
             - Recent 6 cycles: $recentCycleSummary
-            Important: Distinguish pre-bleed cramps/spotting from true Day 1 bleeding. Never diagnose; suggest calm doctor check-ins only if red flags appear.
+            ${if (historyText.isNotBlank()) "Recent chat:\n$historyText" else ""}
+            Rules: Distinguish pre-bleed cramps/spotting from true Day 1. If the user shares new personal/lifestyle facts (like preparing for NEET or age), propose UPDATE_CONTEXT_PROFILE so the profile updates too. Never diagnose; suggest calm clinical check-in only if red flags exist.
         """.trimIndent()
 
         runCatching {
@@ -152,10 +210,26 @@ class CloudAiClient @Inject constructor() {
             val proposed = if (parsed.hasAction && parsed.actionType != "ADVICE_ONLY") {
                 val type = runCatching { ProposedActionType.valueOf(parsed.actionType) }
                     .getOrDefault(ProposedActionType.LOG_SYMPTOMS_ONLY)
+                val updatedProf = if (type == ProposedActionType.UPDATE_CONTEXT_PROFILE) {
+                    profile.copy(
+                        exactAge = parsed.profileExactAge?.coerceIn(13, 60) ?: profile.exactAge,
+                        ageRange = (parsed.profileExactAge ?: profile.exactAge).toString(),
+                        distance = parsed.profileDistance?.let { runCatching { CompanionDistance.valueOf(it) }.getOrNull() } ?: profile.distance,
+                        lengthensUnderStress = parsed.profileLengthensUnderStress ?: profile.lengthensUnderStress,
+                        lifestyleNotes = parsed.profileLifestyleNotes?.takeIf { it.isNotBlank() } ?: profile.lifestyleNotes,
+                        comfortFoodsAndDrinks = parsed.profileComfortFoods?.takeIf { it.isNotBlank() } ?: profile.comfortFoodsAndDrinks,
+                        calmingHabits = parsed.profileCalmingHabits?.takeIf { it.isNotBlank() } ?: profile.calmingHabits,
+                        thingsToAvoid = parsed.profileThingsToAvoid?.takeIf { it.isNotBlank() } ?: profile.thingsToAvoid,
+                        preferredAffectionStyle = parsed.profileAffectionStyle?.takeIf { it.isNotBlank() } ?: profile.preferredAffectionStyle,
+                        aiContextSummary = parsed.profileAiSummary?.takeIf { it.isNotBlank() } ?: profile.aiContextSummary
+                    )
+                } else null
+
                 AiProposedAction(
                     actionType = type,
-                    targetEpochDay = todayEpochDay + parsed.dayOffsetFromToday.coerceIn(-7, 0),
+                    targetEpochDay = todayEpochDay + parsed.dayOffsetFromToday.coerceIn(-14, 0),
                     markDayOne = parsed.markDayOne,
+                    markBleedEnd = parsed.markBleedEnd,
                     preBleedSpottingOnly = parsed.preBleedSpottingOnly,
                     flow = parsed.flow?.let { runCatching { FlowIntensity.valueOf(it) }.getOrNull() },
                     clotSize = parsed.clotSize?.let { runCatching { ClotSize.valueOf(it) }.getOrNull() },
@@ -164,8 +238,15 @@ class CloudAiClient @Inject constructor() {
                     moodTags = parsed.moodTags,
                     energyLevel = parsed.energyLevel?.coerceIn(1, 5),
                     stressLevel = parsed.stressLevel?.coerceIn(1, 5),
+                    sleepHours = parsed.sleepHours?.coerceIn(2f, 14f),
+                    hydrationCups = parsed.hydrationCups?.coerceIn(0, 20),
                     notesToAppend = query.trim(),
-                    summaryLabel = parsed.summaryLabel.ifBlank { "Apply parsed update" }
+                    predictionShiftDays = parsed.predictionShiftDays,
+                    newBaselineLength = parsed.newBaselineLength?.coerceIn(21, 45),
+                    markCycleSkipped = parsed.markCycleSkipped,
+                    updatedProfile = updatedProf,
+                    targetScreen = parsed.targetScreen,
+                    summaryLabel = parsed.summaryLabel.ifBlank { "Apply AI update" }
                 )
             } else null
 
@@ -175,6 +256,116 @@ class CloudAiClient @Inject constructor() {
                 sourceLabel = "${provider.displayName} ($cleanModel)"
             )
         }
+    }
+
+    suspend fun analyzeContextProfile(
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String,
+        rawText: String,
+        baseProfile: ContextProfile
+    ): ContextProfile = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) {
+            return@withContext ContextProfileAnalyzer.analyzeLocally(rawText, baseProfile)
+        }
+        val cleanModel = modelId.ifBlank { provider.defaultModel }
+        val systemPrompt = """
+            Extract a structured wellness & lifestyle context profile from the user's description.
+            Return ONLY JSON with keys:
+            {
+              "replyText": "",
+              "hasAction": true,
+              "actionType": "UPDATE_CONTEXT_PROFILE",
+              "profileExactAge": integer (exact age if given, else ${baseProfile.exactAge}),
+              "profileDistance": "IN_PERSON" or "LONG_DISTANCE",
+              "profileLengthensUnderStress": true/false,
+              "profileLifestyleNotes": "concise summary of study/exam/work/sleep context",
+              "profileComfortFoods": "comma-separated favorite drinks/foods",
+              "profileCalmingHabits": "comma-separated calming habits",
+              "profileThingsToAvoid": "comma-separated triggers/things to avoid",
+              "profileAffectionStyle": "preferred affection/support style",
+              "newBaselineLength": integer or null,
+              "profileAiSummary": "1 concise sentence explaining how Kalā tuned predictions & care for this context"
+            }
+        """.trimIndent()
+
+        runCatching {
+            val raw = when (provider) {
+                AiProvider.GEMINI -> callGemini(apiKey.trim(), cleanModel, systemPrompt, rawText)
+                AiProvider.OPENROUTER -> callOpenRouter(apiKey.trim(), cleanModel, systemPrompt, rawText)
+            }
+            val parsed = json.decodeFromString<CloudStructuredEnvelope>(extractJsonObject(raw))
+            val age = parsed.profileExactAge?.coerceIn(13, 60) ?: baseProfile.exactAge
+            baseProfile.copy(
+                exactAge = age,
+                ageRange = age.toString(),
+                distance = parsed.profileDistance?.let { runCatching { CompanionDistance.valueOf(it) }.getOrNull() } ?: baseProfile.distance,
+                baselineCycleLength = parsed.newBaselineLength?.coerceIn(21, 45) ?: baseProfile.baselineCycleLength,
+                lengthensUnderStress = parsed.profileLengthensUnderStress ?: baseProfile.lengthensUnderStress,
+                lifestyleNotes = parsed.profileLifestyleNotes?.takeIf { it.isNotBlank() } ?: baseProfile.lifestyleNotes,
+                comfortFoodsAndDrinks = parsed.profileComfortFoods?.takeIf { it.isNotBlank() } ?: baseProfile.comfortFoodsAndDrinks,
+                calmingHabits = parsed.profileCalmingHabits?.takeIf { it.isNotBlank() } ?: baseProfile.calmingHabits,
+                thingsToAvoid = parsed.profileThingsToAvoid?.takeIf { it.isNotBlank() } ?: baseProfile.thingsToAvoid,
+                preferredAffectionStyle = parsed.profileAffectionStyle?.takeIf { it.isNotBlank() } ?: baseProfile.preferredAffectionStyle,
+                rawContextStory = rawText.trim(),
+                aiContextSummary = parsed.profileAiSummary?.takeIf { it.isNotBlank() }
+                    ?: "AI profile calibrated for age $age & ${parsed.profileLifestyleNotes ?: "daily rhythm"}."
+            )
+        }.getOrElse {
+            ContextProfileAnalyzer.analyzeLocally(rawText, baseProfile)
+        }
+    }
+
+    suspend fun generateDailyWisdom(
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String,
+        todayEpochDay: Long,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        lunar: LunarSnapshot
+    ): DailyWisdomBundle = withContext(Dispatchers.IO) {
+        val fallback = CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
+        if (apiKey.isBlank()) return@withContext fallback
+
+        val cleanModel = modelId.ifBlank { provider.defaultModel }
+        val systemPrompt = """
+            Generate daily cycle-aware wisdom, a science-backed cycle fact, a general life-rhythm insight, and 3 warm short check-in messages for today.
+            Return ONLY JSON:
+            {
+              "todayTip": "2-sentence practical wellness/care tip for today",
+              "cycleFact": "2-sentence fascinating science-backed hormone or cycle physiology fact relevant to today's phase",
+              "lifeRhythmInsight": "2-sentence life-cycle & emotional rhythm insight tailored to age ${profile.exactAge} & lifestyle (${profile.lifestyleNotes})",
+              "checkInTone1": "short label",
+              "checkInMsg1": "short natural message",
+              "checkInTone2": "short label",
+              "checkInMsg2": "short natural message",
+              "checkInTone3": "short label",
+              "checkInMsg3": "short natural message"
+            }
+            Context: Mode=${profile.mode.label}, Distance=${profile.distance.label}, Age=${profile.exactAge}, CycleDay=${prediction.currentCycleDay} (${prediction.activePhase.title}), Moon=${lunar.tithiName}, Comfort=${profile.comfortFoodsAndDrinks}, Lifestyle=${profile.lifestyleNotes}.
+        """.trimIndent()
+
+        runCatching {
+            val raw = when (provider) {
+                AiProvider.GEMINI -> callGemini(apiKey.trim(), cleanModel, systemPrompt, "Generate today's wisdom bundle.")
+                AiProvider.OPENROUTER -> callOpenRouter(apiKey.trim(), cleanModel, systemPrompt, "Generate today's wisdom bundle.")
+            }
+            val parsed = json.decodeFromString<CloudWisdomResponse>(extractJsonObject(raw))
+            DailyWisdomBundle(
+                todayTip = parsed.todayTip,
+                cycleFact = parsed.cycleFact,
+                lifeRhythmInsight = parsed.lifeRhythmInsight,
+                checkInTone1 = parsed.checkInTone1,
+                checkInMsg1 = parsed.checkInMsg1.ifBlank { fallback.checkInMsg1 },
+                checkInTone2 = parsed.checkInTone2,
+                checkInMsg2 = parsed.checkInMsg2.ifBlank { fallback.checkInMsg2 },
+                checkInTone3 = parsed.checkInTone3,
+                checkInMsg3 = parsed.checkInMsg3.ifBlank { fallback.checkInMsg3 },
+                sourceLabel = "${provider.displayName} ($cleanModel)",
+                generatedEpochDay = todayEpochDay
+            )
+        }.getOrElse { fallback }
     }
 
     private fun callGemini(
@@ -200,7 +391,7 @@ class CloudAiClient @Inject constructor() {
             }
             putJsonObject("generationConfig") {
                 put("responseMimeType", "application/json")
-                put("temperature", 0.4)
+                put("temperature", 0.5)
             }
         }
         val req = Request.Builder()
