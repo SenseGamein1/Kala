@@ -14,16 +14,17 @@ Use the guides below only if you want optional cloud AI enhancements or automati
 
 ---
 
-## Option 2: Add a Free Google Gemini API Key (2 Minutes)
+## Option 2: Add a Gemini or ChatGPT (OpenAI) API Key (2 Minutes)
 
-Kalā supports **Bring Your Own Key (BYOK)** so there is zero middleman server reading your personal notes.
+Kalā supports **Bring Your Own Key (BYOK)** for **Google Gemini**, **OpenAI (ChatGPT)**, and **OpenRouter** so there is zero middleman server reading your personal notes.
 
-1. Visit **[Google AI Studio](https://aistudio.google.com/apikey)** and sign in with a Google account.
-2. Click **Create API key** → choose or create a project → copy the generated key.
-3. Open **Kalā** → tap the **Vault** tab (bottom-right) → **Hybrid Cloud AI (Optional BYOK)**.
-4. Toggle **Enable Cloud AI Assistant** ON, select **Gemini (Free Tier)**, and paste your key.
-5. Keep the default Model ID (`gemini-2.5-flash`) or enter any newer Gemini model ID.
-6. Tap **Test Connection** to verify the green `✓ Connected` badge, then tap **Save AI Configuration**.
+1. Get an API key from your preferred provider:
+   - **Google Gemini (Free Tier):** [Google AI Studio](https://aistudio.google.com/apikey) → **Create API key**
+   - **OpenAI (ChatGPT):** [OpenAI Platform](https://platform.openai.com/api-keys) → **Create new secret key**
+   - **OpenRouter:** [OpenRouter Keys](https://openrouter.ai/keys)
+2. Open **Kalā** → tap **Vault** (bottom-right) → **AI Engine (Gemini / ChatGPT / OpenRouter)**.
+3. Choose your provider from the dropdown, paste your API key, and pick a preset or custom model ID (`gemini-2.5-flash`, `gpt-4o-mini`, etc.).
+4. Tap **Test Connection** to verify the `✓ Connected` badge, then tap **Save AI Configuration**.
 
 > If you are ever offline or hit a rate limit, Kalā automatically falls back to its local offline intelligence engine without any error popups.
 

@@ -297,6 +297,7 @@ fun RichLoggerSheet(
 
     val availableMoods = listOf("Calm", "Tender", "Warm", "Tired", "Sensitive", "Anxious", "Upbeat", "Overwhelmed")
     val crampLocations = listOf("Lower abdomen", "Lower back", "Pelvic thighs", "Full body ache")
+    var customCrampLoc by remember { mutableStateOf(crampLocation.isNotBlank() && crampLocation !in crampLocations) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -308,27 +309,23 @@ fun RichLoggerSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 8.dp)
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             val dateStr = LocalDate.ofEpochDay(epochDay).format(DateTimeFormatter.ofPattern("EEE, dd MMM"))
-            Text("Log Details • $dateStr", style = MaterialTheme.typography.headlineSmall)
-            Spacer(modifier = Modifier.height(12.dp))
+            KalaSheetHeader(
+                title = "Log Details • $dateStr",
+                subtitle = "Record flow, clots, discomfort, energy & notes.",
+                onDismiss = onDismiss
+            )
 
-            // Flow intensity
-            Text("Flow Intensity", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FlowIntensity.entries.forEach { f ->
-                    FilterChip(
-                        selected = flow == f,
-                        onClick = { flow = f },
-                        label = { Text(f.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = KalaColors.PhaseMenstrual.copy(alpha = 0.25f),
-                            selectedLabelColor = KalaColors.StarlightIvory
-                        )
-                    )
-                }
-            }
+            KalaDropdownField(
+                label = "Flow Intensity",
+                selectedLabel = flow.label,
+                options = FlowIntensity.entries.map { it to it.label },
+                isSelected = { it == flow },
+                onSelect = { flow = it }
+            )
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -339,24 +336,19 @@ fun RichLoggerSheet(
                 Switch(checked = isPreBleed, onCheckedChange = { isPreBleed = it })
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Clot Logger with coin-size reference
-            Text("Clot Logger (Coin Reference)", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ClotSize.entries.forEach { size ->
-                    val label = if (size.coinRef.isNotBlank()) "${size.label} (${size.coinRef})" else size.label
-                    FilterChip(
-                        selected = clotSize == size,
-                        onClick = {
-                            clotSize = size
-                            if (size != ClotSize.NONE && clotCount == 0) clotCount = 1
-                            if (size == ClotSize.NONE) clotCount = 0
-                        },
-                        label = { Text(label) }
-                    )
+            KalaDropdownField(
+                label = "Clot Size (Coin Reference)",
+                selectedLabel = if (clotSize.coinRef.isNotBlank()) "${clotSize.label} (${clotSize.coinRef})" else clotSize.label,
+                options = ClotSize.entries.map { s ->
+                    s to if (s.coinRef.isNotBlank()) "${s.label} (${s.coinRef})" else s.label
+                },
+                isSelected = { it == clotSize },
+                onSelect = { size ->
+                    clotSize = size
+                    if (size != ClotSize.NONE && clotCount == 0) clotCount = 1
+                    if (size == ClotSize.NONE) clotCount = 0
                 }
-            }
+            )
             if (clotSize != ClotSize.NONE) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("Clot count today: $clotCount", style = MaterialTheme.typography.bodyMedium)
@@ -367,9 +359,7 @@ fun RichLoggerSheet(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Cramp intensity & location
+            // Cramp intensity & location dropdown + Custom
             Text("Cramp Intensity: $cramps / 10", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
             Slider(
                 value = cramps.toFloat(),
@@ -379,14 +369,25 @@ fun RichLoggerSheet(
                 colors = SliderDefaults.colors(thumbColor = KalaColors.PhaseMenstrual, activeTrackColor = KalaColors.PhaseMenstrual)
             )
             if (cramps > 0) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    crampLocations.forEach { loc ->
-                        FilterChip(
-                            selected = crampLocation == loc,
-                            onClick = { crampLocation = loc },
-                            label = { Text(loc) }
-                        )
-                    }
+                KalaDropdownField(
+                    label = "Cramp Location",
+                    selectedLabel = crampLocation.ifBlank { "Select location" },
+                    options = crampLocations.map { it to it },
+                    isSelected = { !customCrampLoc && it == crampLocation },
+                    onSelect = {
+                        customCrampLoc = false
+                        crampLocation = it
+                    },
+                    customOptionLabel = "Custom location...",
+                    isCustomSelected = customCrampLoc,
+                    onSelectCustom = { customCrampLoc = true }
+                )
+                if (customCrampLoc) {
+                    KalaTextField(
+                        value = crampLocation,
+                        onValueChange = { crampLocation = it },
+                        label = "Custom discomfort location"
+                    )
                 }
             }
 

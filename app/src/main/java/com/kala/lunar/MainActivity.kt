@@ -341,9 +341,11 @@ private fun KalaAppRoot(
                             isAiThinking = uiState.isAiThinking,
                             isRefreshingWisdom = uiState.isRefreshingWisdom,
                             aiResponse = uiState.aiResponse,
+                            previewEpochDay = uiState.previewEpochDay,
+                            onSelectPreviewDate = viewModel::selectPreviewEpochDay,
                             onAiQueryChange = viewModel::updateAiQuery,
                             onAiSubmit = viewModel::submitAiQuery,
-                            onConfirmAiAction = viewModel::confirmAiAction,
+                            onConfirmAiActions = viewModel::confirmAiActions,
                             onDismissAiResponse = viewModel::dismissAiResponse,
                             onOpenChatDrawer = { viewModel.toggleAiChatDrawer(true) },
                             onOpenAiSetup = { viewModel.toggleAiWizard(true) },
@@ -402,7 +404,7 @@ private fun KalaAppRoot(
                 cloudAiEnabled = dash.settings.cloudAiEnabled,
                 onQueryChange = viewModel::updateAiQuery,
                 onSubmit = viewModel::submitAiQuery,
-                onConfirmAction = viewModel::confirmAiAction,
+                onConfirmActions = viewModel::confirmAiActions,
                 onClearChat = viewModel::clearAiChat,
                 onOpenAiSetup = {
                     viewModel.toggleAiChatDrawer(false)

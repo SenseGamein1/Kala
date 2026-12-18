@@ -38,11 +38,13 @@ object LocalNlpParser {
         if (targetScreen != null && (lower.startsWith("open ") || lower.startsWith("show ") || lower.startsWith("go to "))) {
             return AiAssistantResponse(
                 replyText = "Opening $targetScreen for you—tap Confirm below.",
-                proposedAction = AiProposedAction(
-                    actionType = ProposedActionType.OPEN_SCREEN,
-                    targetEpochDay = todayEpochDay,
-                    targetScreen = targetScreen,
-                    summaryLabel = "Open ${targetScreen.lowercase().replace('_', ' ')}"
+                proposedActions = listOf(
+                    AiProposedAction(
+                        actionType = ProposedActionType.OPEN_SCREEN,
+                        targetEpochDay = todayEpochDay,
+                        targetScreen = targetScreen,
+                        summaryLabel = "Open ${targetScreen.lowercase().replace('_', ' ')}"
+                    )
                 ),
                 sourceLabel = "Local Intelligence"
             )
@@ -59,11 +61,13 @@ object LocalNlpParser {
             val updated = ContextProfileAnalyzer.analyzeLocally(text, profile)
             return AiAssistantResponse(
                 replyText = "I analyzed that context (${updated.aiContextSummary}). Tap Confirm to update her Rhythm & World profile and recalibrate forecasts.",
-                proposedAction = AiProposedAction(
-                    actionType = ProposedActionType.UPDATE_CONTEXT_PROFILE,
-                    targetEpochDay = todayEpochDay,
-                    updatedProfile = updated,
-                    summaryLabel = "Update profile: Age ${updated.exactAge}, ${updated.lifestyleNotes.take(40)}"
+                proposedActions = listOf(
+                    AiProposedAction(
+                        actionType = ProposedActionType.UPDATE_CONTEXT_PROFILE,
+                        targetEpochDay = todayEpochDay,
+                        updatedProfile = updated,
+                        summaryLabel = "Update profile: Age ${updated.exactAge}, ${updated.lifestyleNotes.take(40)}"
+                    )
                 ),
                 sourceLabel = "Local Intelligence"
             )
@@ -82,13 +86,15 @@ object LocalNlpParser {
             if (markSkipped) descParts += "Mark current cycle as intentional skipped"
             return AiAssistantResponse(
                 replyText = "Got it—ready to update the cycle model (${descParts.joinToString(", ")}). Tap Confirm below.",
-                proposedAction = AiProposedAction(
-                    actionType = ProposedActionType.ADJUST_PREDICTION,
-                    targetEpochDay = todayEpochDay,
-                    predictionShiftDays = shiftDays,
-                    newBaselineLength = newBase,
-                    markCycleSkipped = markSkipped,
-                    summaryLabel = descParts.joinToString(" • ")
+                proposedActions = listOf(
+                    AiProposedAction(
+                        actionType = ProposedActionType.ADJUST_PREDICTION,
+                        targetEpochDay = todayEpochDay,
+                        predictionShiftDays = shiftDays,
+                        newBaselineLength = newBase,
+                        markCycleSkipped = markSkipped,
+                        summaryLabel = descParts.joinToString(" • ")
+                    )
                 ),
                 sourceLabel = "Local Intelligence"
             )
@@ -115,7 +121,7 @@ object LocalNlpParser {
 
             return AiAssistantResponse(
                 replyText = reply,
-                proposedAction = null,
+                proposedActions = emptyList(),
                 sourceLabel = "Local Intelligence"
             )
         }
@@ -202,8 +208,8 @@ object LocalNlpParser {
 
         if (!hasAnySignal) {
             return AiAssistantResponse(
-                replyText = "I can help log symptoms, mark Day 1 or bleed end, update her context profile (e.g. 'She is 20 studying for NEET'), shift predictions under stress, or answer cycle questions. Connect a free Gemini API key in Vault for full open-ended AI chat!",
-                proposedAction = null,
+                replyText = "I can help log symptoms, mark Day 1 or bleed end, update her context profile (e.g. 'She is 20 studying for NEET'), shift predictions under stress, or answer cycle questions. Connect a Gemini or ChatGPT (OpenAI) API key in Vault for full open-ended AI!",
+                proposedActions = emptyList(),
                 sourceLabel = "Local Intelligence"
             )
         }
@@ -244,24 +250,37 @@ object LocalNlpParser {
                 "Ready to log those updates for $dayLabel and check wellness guidance. Tap Confirm below to save."
         }
 
+        val actions = mutableListOf<AiProposedAction>()
+        if (bleedingStarted && mentionsYesterday && crampIntensity != null) {
+            actions += AiProposedAction(
+                actionType = ProposedActionType.LOG_PRE_BLEED_CRAMPS,
+                targetEpochDay = todayEpochDay - 1,
+                preBleedSpottingOnly = true,
+                crampIntensity = crampIntensity,
+                notesToAppend = "Pre-bleed cramps before Day 1",
+                summaryLabel = "Log pre-bleed cramps yesterday (Day 1 stays today)"
+            )
+        }
+        actions += AiProposedAction(
+            actionType = actionType,
+            targetEpochDay = targetDay,
+            markDayOne = bleedingStarted,
+            markBleedEnd = bleedEnded,
+            preBleedSpottingOnly = preBleedOnly,
+            flow = parsedFlow,
+            clotSize = clotSize,
+            clotCount = clotCount,
+            crampIntensity = if (bleedingStarted && mentionsYesterday) null else crampIntensity,
+            moodTags = moods,
+            energyLevel = energyLevel,
+            stressLevel = stressLevel,
+            notesToAppend = text,
+            summaryLabel = summaryParts.joinToString(" • ")
+        )
+
         return AiAssistantResponse(
             replyText = replyText,
-            proposedAction = AiProposedAction(
-                actionType = actionType,
-                targetEpochDay = targetDay,
-                markDayOne = bleedingStarted,
-                markBleedEnd = bleedEnded,
-                preBleedSpottingOnly = preBleedOnly,
-                flow = parsedFlow,
-                clotSize = clotSize,
-                clotCount = clotCount,
-                crampIntensity = crampIntensity,
-                moodTags = moods,
-                energyLevel = energyLevel,
-                stressLevel = stressLevel,
-                notesToAppend = text,
-                summaryLabel = summaryParts.joinToString(" • ")
-            ),
+            proposedActions = actions,
             sourceLabel = "Local Intelligence"
         )
     }

@@ -348,6 +348,49 @@ object CareKnowledgeEngine {
         )
     }
 
+    data class FutureDayPreview(
+        val targetEpochDay: Long,
+        val estimatedCycleDay: Int,
+        val estimatedPhase: CyclePhase,
+        val lunar: LunarSnapshot,
+        val feeling: FeelingForecast,
+        val actions: List<ThoughtfulAction>
+    )
+
+    fun buildFuturePreview(
+        targetEpochDay: Long,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        lunar: LunarSnapshot
+    ): FutureDayPreview {
+        val activeStart = prediction.activeCycleStartEpochDay ?: targetEpochDay
+        val expectedLen = prediction.expectedCycleLength.coerceAtLeast(21)
+        val rawOffset = (targetEpochDay - activeStart).toInt()
+        val cycleDay = ((rawOffset % expectedLen) + expectedLen) % expectedLen + 1
+        val bleedLen = prediction.expectedBleedLength
+        val ovDay = (expectedLen - 14).coerceIn(bleedLen + 3, expectedLen - 7)
+
+        val phase = when {
+            cycleDay <= bleedLen -> CyclePhase.MENSTRUAL
+            cycleDay < ovDay - 4 -> CyclePhase.FOLLICULAR
+            cycleDay <= ovDay + 1 -> CyclePhase.OVULATORY
+            else -> CyclePhase.LUTEAL
+        }
+        val syntheticPrediction = prediction.copy(
+            currentCycleDay = cycleDay,
+            activePhase = phase,
+            daysUntilNextPeriod = (expectedLen - cycleDay).coerceAtLeast(0)
+        )
+        return FutureDayPreview(
+            targetEpochDay = targetEpochDay,
+            estimatedCycleDay = cycleDay,
+            estimatedPhase = phase,
+            lunar = lunar,
+            feeling = buildFeelingForecast(syntheticPrediction, null, profile),
+            actions = buildThoughtfulActions(syntheticPrediction, null, profile, lunar)
+        )
+    }
+
     fun forecastForDate(
         targetEpochDay: Long,
         prediction: CyclePrediction,

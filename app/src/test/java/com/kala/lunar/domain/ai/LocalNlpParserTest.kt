@@ -22,7 +22,7 @@ class LocalNlpParserTest {
     private val lunar = MeeusLunarCalculator.calculateForDate(today)
 
     @Test
-    fun `parses yesterday cramps vs bleeding started tonight into Day 1 today`() {
+    fun `parses yesterday cramps vs bleeding started tonight into two coordinated actions`() {
         val resp = LocalNlpParser.parseAndRespond(
             query = "She had cramps yesterday, bleeding actually started tonight",
             todayEpochDay = today,
@@ -31,11 +31,15 @@ class LocalNlpParserTest {
             profile = profile,
             lunar = lunar
         )
-        val action = resp.proposedAction
-        assertNotNull(action)
-        assertEquals(ProposedActionType.LOG_DAY_ONE_AND_SYMPTOMS, action!!.actionType)
-        assertTrue(action.markDayOne)
-        assertEquals(today, action.targetEpochDay)
+        assertEquals(2, resp.proposedActions.size)
+        val preBleed = resp.proposedActions[0]
+        assertEquals(ProposedActionType.LOG_PRE_BLEED_CRAMPS, preBleed.actionType)
+        assertEquals(today - 1, preBleed.targetEpochDay)
+
+        val dayOne = resp.proposedActions[1]
+        assertEquals(ProposedActionType.LOG_DAY_ONE_AND_SYMPTOMS, dayOne.actionType)
+        assertTrue(dayOne.markDayOne)
+        assertEquals(today, dayOne.targetEpochDay)
     }
 
     @Test
@@ -105,5 +109,16 @@ class LocalNlpParserTest {
         )
         assertEquals(ProposedActionType.LOG_BLEED_END, endResp.proposedAction?.actionType)
         assertTrue(endResp.proposedAction?.markBleedEnd == true)
+    }
+
+    @Test
+    fun `future date preview predicts phase, lunar tithi, feeling and actions`() {
+        val futureDay = today + 14
+        val futureLunar = MeeusLunarCalculator.calculateForDate(futureDay)
+        val preview = CareKnowledgeEngine.buildFuturePreview(futureDay, pred, profile, futureLunar)
+        assertEquals(futureDay, preview.targetEpochDay)
+        assertTrue(preview.estimatedCycleDay in 1..45)
+        assertTrue(preview.actions.isNotEmpty())
+        assertTrue(preview.feeling.headline.isNotBlank())
     }
 }

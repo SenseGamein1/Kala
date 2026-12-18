@@ -67,7 +67,7 @@ fun AiCommandDock(
     response: AiAssistantResponse?,
     onQueryChange: (String) -> Unit,
     onSubmit: (String) -> Unit,
-    onConfirmAction: (AiProposedAction) -> Unit,
+    onConfirmActions: (List<AiProposedAction>) -> Unit,
     onDismissResponse: () -> Unit,
     onOpenChatDrawer: () -> Unit,
     onOpenAiSetup: () -> Unit,
@@ -164,7 +164,7 @@ fun AiCommandDock(
             ) {
                 if (!cloudAiEnabled) {
                     Text(
-                        text = "✦ Connect Free Gemini AI",
+                        text = "✦ Connect Gemini / ChatGPT AI",
                         style = MaterialTheme.typography.bodySmall,
                         color = KalaColors.RoseGold,
                         modifier = Modifier
@@ -245,11 +245,11 @@ fun AiCommandDock(
                             color = KalaColors.StarlightIvory
                         )
 
-                        resp.proposedAction?.let { action ->
+                        if (resp.proposedActions.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(10.dp))
                             ActionConfirmCard(
-                                action = action,
-                                onConfirm = { onConfirmAction(action) },
+                                actions = resp.proposedActions,
+                                onConfirm = { onConfirmActions(resp.proposedActions) },
                                 onDismiss = onDismissResponse
                             )
                         }
@@ -262,7 +262,7 @@ fun AiCommandDock(
 
 @Composable
 private fun ActionConfirmCard(
-    action: AiProposedAction,
+    actions: List<AiProposedAction>,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -273,16 +273,18 @@ private fun ActionConfirmCard(
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
-                text = "1-Tap Confirm Action",
+                text = if (actions.size > 1) "1-Tap Confirm ${actions.size} Actions" else "1-Tap Confirm Action",
                 style = MaterialTheme.typography.labelMedium,
                 color = KalaColors.PhaseOvulatory
             )
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = action.summaryLabel,
-                style = MaterialTheme.typography.bodySmall,
-                color = KalaColors.StarlightIvory
-            )
+            actions.forEach { act ->
+                Text(
+                    text = "• ${act.summaryLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KalaColors.StarlightIvory
+                )
+            }
             Spacer(modifier = Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Button(
@@ -315,7 +317,7 @@ fun AiChatDrawerSheet(
     cloudAiEnabled: Boolean,
     onQueryChange: (String) -> Unit,
     onSubmit: (String) -> Unit,
-    onConfirmAction: (AiProposedAction) -> Unit,
+    onConfirmActions: (List<AiProposedAction>) -> Unit,
     onClearChat: () -> Unit,
     onOpenAiSetup: () -> Unit,
     onDismiss: () -> Unit
@@ -411,11 +413,11 @@ fun AiChatDrawerSheet(
                                     Spacer(modifier = Modifier.height(4.dp))
                                 }
                                 Text(turn.text, style = MaterialTheme.typography.bodyMedium, color = KalaColors.StarlightIvory)
-                                turn.proposedAction?.let { act ->
+                                if (turn.proposedActions.isNotEmpty()) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     ActionConfirmCard(
-                                        action = act,
-                                        onConfirm = { onConfirmAction(act) },
+                                        actions = turn.proposedActions,
+                                        onConfirm = { onConfirmActions(turn.proposedActions) },
                                         onDismiss = {}
                                     )
                                 }

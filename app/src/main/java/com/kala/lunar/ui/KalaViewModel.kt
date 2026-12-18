@@ -42,6 +42,7 @@ data class KalaUiState(
     val showAiChatDrawer: Boolean = false,
     val isRefreshingWisdom: Boolean = false,
     val isAnalyzingContext: Boolean = false,
+    val previewEpochDay: Long? = null,
     val inspectorEpochDay: Long? = null,
     val loggerEpochDay: Long? = null,
     val showBreathingOrb: Boolean = false,
@@ -72,6 +73,7 @@ private data class ModalState(
     val showAiChatDrawer: Boolean = false,
     val isRefreshingWisdom: Boolean = false,
     val isAnalyzingContext: Boolean = false,
+    val previewEpochDay: Long? = null,
     val inspectorEpochDay: Long? = null,
     val loggerEpochDay: Long? = null,
     val showBreathingOrb: Boolean = false,
@@ -112,6 +114,7 @@ class KalaViewModel @Inject constructor(
             showAiChatDrawer = m.showAiChatDrawer,
             isRefreshingWisdom = m.isRefreshingWisdom,
             isAnalyzingContext = m.isAnalyzingContext,
+            previewEpochDay = m.previewEpochDay,
             inspectorEpochDay = m.inspectorEpochDay,
             loggerEpochDay = m.loggerEpochDay,
             showBreathingOrb = m.showBreathingOrb,
@@ -166,7 +169,7 @@ class KalaViewModel @Inject constructor(
                 isUser = false,
                 text = resp.replyText,
                 sourceLabel = resp.sourceLabel,
-                proposedAction = resp.proposedAction
+                proposedActions = resp.proposedActions
             )
             modalState.update {
                 it.copy(
@@ -178,11 +181,23 @@ class KalaViewModel @Inject constructor(
         }
     }
 
-    fun confirmAiAction(action: AiProposedAction) {
+    fun confirmAiActions(actions: List<AiProposedAction>) {
+        if (actions.isEmpty()) return
         viewModelScope.launch {
-            if (action.actionType == ProposedActionType.OPEN_SCREEN) {
-                modalState.update { it.copy(aiResponse = null, showAiChatDrawer = false) }
-                when (action.targetScreen?.uppercase()) {
+            val openAction = actions.firstOrNull { it.actionType == ProposedActionType.OPEN_SCREEN }
+            val dataActions = actions.filter { it.actionType != ProposedActionType.OPEN_SCREEN }
+            if (dataActions.isNotEmpty()) {
+                repository.applyAiProposedActions(dataActions)
+            }
+            modalState.update {
+                it.copy(
+                    aiResponse = null,
+                    statusBanner = "Updated & predictions refreshed"
+                )
+            }
+            if (openAction != null) {
+                modalState.update { it.copy(showAiChatDrawer = false) }
+                when (openAction.targetScreen?.uppercase()) {
                     "CALENDAR" -> _events.emit(KalaUiEvent.SwitchTab(KalaTab.CALENDAR))
                     "INSIGHTS" -> _events.emit(KalaUiEvent.SwitchTab(KalaTab.INSIGHTS))
                     "LUNAR" -> _events.emit(KalaUiEvent.SwitchTab(KalaTab.LUNAR))
@@ -193,17 +208,14 @@ class KalaViewModel @Inject constructor(
                     "PROFILE" -> toggleProfileSheet(true)
                     "AI_SETUP" -> toggleAiWizard(true)
                 }
-                return@launch
+            } else {
+                _events.emit(KalaUiEvent.ShowMessage("Applied ${dataActions.size} update(s) & recalculated predictions"))
             }
-            repository.applyAiProposedAction(action)
-            modalState.update {
-                it.copy(
-                    aiResponse = null,
-                    statusBanner = "Updated & predictions refreshed"
-                )
-            }
-            _events.emit(KalaUiEvent.ShowMessage("Applied update & recalculated predictions"))
         }
+    }
+
+    fun selectPreviewEpochDay(epochDay: Long?) {
+        modalState.update { it.copy(previewEpochDay = epochDay) }
     }
 
     fun dismissAiResponse() {
@@ -342,10 +354,10 @@ class KalaViewModel @Inject constructor(
         }
     }
 
-    fun testAiConnection(provider: AiProvider, key: String, modelId: String) {
+    fun testAiConnection(provider: AiProvider, key: String, modelId: String, customBaseUrl: String = "") {
         modalState.update { it.copy(aiTestResult = "Testing connection...") }
         viewModelScope.launch {
-            val res = repository.testCloudAiConnection(provider, key, modelId)
+            val res = repository.testCloudAiConnection(provider, key, modelId, customBaseUrl)
             modalState.update {
                 it.copy(
                     aiTestResult = res.fold(
@@ -361,11 +373,13 @@ class KalaViewModel @Inject constructor(
         enabled: Boolean,
         provider: AiProvider,
         geminiKey: String,
+        openAiKey: String,
         openRouterKey: String,
-        modelId: String
+        modelId: String,
+        customBaseUrl: String = ""
     ) {
         viewModelScope.launch {
-            repository.updateAiSettings(enabled, provider, geminiKey, openRouterKey, modelId)
+            repository.updateAiSettings(enabled, provider, geminiKey, openAiKey, openRouterKey, modelId, customBaseUrl)
             modalState.update { it.copy(showAiWizard = false) }
             _events.emit(KalaUiEvent.ShowMessage("AI assistant configuration saved"))
         }

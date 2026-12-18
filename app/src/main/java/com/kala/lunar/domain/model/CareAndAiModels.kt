@@ -71,9 +71,11 @@ enum class ProposedActionType {
 @Immutable
 data class AiAssistantResponse(
     val replyText: String,
-    val proposedAction: AiProposedAction? = null,
+    val proposedActions: List<AiProposedAction> = emptyList(),
     val sourceLabel: String = "Local Intelligence"
-)
+) {
+    val proposedAction: AiProposedAction? get() = proposedActions.firstOrNull()
+}
 
 @Immutable
 data class AiChatTurn(
@@ -81,7 +83,7 @@ data class AiChatTurn(
     val isUser: Boolean,
     val text: String,
     val sourceLabel: String = "",
-    val proposedAction: AiProposedAction? = null
+    val proposedActions: List<AiProposedAction> = emptyList()
 )
 
 @Immutable
@@ -107,7 +109,20 @@ data class DailyWisdomBundle(
 )
 
 @Serializable
-enum class AiProvider(val displayName: String, val defaultModel: String) {
-    GEMINI("Google AI Studio (Gemini)", "gemini-2.5-flash"),
-    OPENROUTER("OpenRouter", "google/gemini-2.0-flash-exp:free")
+enum class AiProvider(val displayName: String, val defaultModel: String, val presetModels: List<String>) {
+    GEMINI(
+        displayName = "Google AI Studio (Gemini)",
+        defaultModel = "gemini-2.5-flash",
+        presetModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")
+    ),
+    OPENAI(
+        displayName = "OpenAI (ChatGPT)",
+        defaultModel = "gpt-4o-mini",
+        presetModels = listOf("gpt-4o-mini", "gpt-4o", "o4-mini")
+    ),
+    OPENROUTER(
+        displayName = "OpenRouter",
+        defaultModel = "google/gemini-2.0-flash-exp:free",
+        presetModels = listOf("google/gemini-2.0-flash-exp:free", "openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet")
+    )
 }

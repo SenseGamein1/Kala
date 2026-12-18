@@ -390,7 +390,11 @@ class KalaRepository @Inject constructor(
         snapshot: KalaDashboardSnapshot
     ): AiAssistantResponse {
         val s = snapshot.settings
-        val apiKey = if (s.aiProvider == AiProvider.GEMINI) s.geminiApiKey else s.openRouterApiKey
+        val apiKey = when (s.aiProvider) {
+            AiProvider.GEMINI -> s.geminiApiKey
+            AiProvider.OPENAI -> s.openAiApiKey
+            AiProvider.OPENROUTER -> s.openRouterApiKey
+        }
         return hybridAi.processInput(
             query = query,
             history = history,
@@ -403,26 +407,36 @@ class KalaRepository @Inject constructor(
             cloudEnabled = s.cloudAiEnabled,
             provider = s.aiProvider,
             apiKey = apiKey,
-            modelId = s.aiModelId
+            modelId = s.aiModelId,
+            customBaseUrl = s.customAiBaseUrl
         )
     }
 
     suspend fun analyzeContextWithAi(rawText: String, baseProfile: ContextProfile): ContextProfile {
         val s = preferences.settingsFlow.first()
-        val apiKey = if (s.aiProvider == AiProvider.GEMINI) s.geminiApiKey else s.openRouterApiKey
+        val apiKey = when (s.aiProvider) {
+            AiProvider.GEMINI -> s.geminiApiKey
+            AiProvider.OPENAI -> s.openAiApiKey
+            AiProvider.OPENROUTER -> s.openRouterApiKey
+        }
         return hybridAi.analyzeContext(
             rawText = rawText,
             baseProfile = baseProfile,
             cloudEnabled = s.cloudAiEnabled,
             provider = s.aiProvider,
             apiKey = apiKey,
-            modelId = s.aiModelId
+            modelId = s.aiModelId,
+            customBaseUrl = s.customAiBaseUrl
         )
     }
 
     suspend fun refreshDailyWisdom(snapshot: KalaDashboardSnapshot): DailyWisdomBundle {
         val s = snapshot.settings
-        val apiKey = if (s.aiProvider == AiProvider.GEMINI) s.geminiApiKey else s.openRouterApiKey
+        val apiKey = when (s.aiProvider) {
+            AiProvider.GEMINI -> s.geminiApiKey
+            AiProvider.OPENAI -> s.openAiApiKey
+            AiProvider.OPENROUTER -> s.openRouterApiKey
+        }
         val bundle = hybridAi.generateDailyWisdom(
             todayEpochDay = snapshot.todayEpochDay,
             prediction = snapshot.prediction,
@@ -431,10 +445,15 @@ class KalaRepository @Inject constructor(
             cloudEnabled = s.cloudAiEnabled,
             provider = s.aiProvider,
             apiKey = apiKey,
-            modelId = s.aiModelId
+            modelId = s.aiModelId,
+            customBaseUrl = s.customAiBaseUrl
         )
         preferences.saveCachedWisdom(bundle)
         return bundle
+    }
+
+    suspend fun applyAiProposedActions(actions: List<AiProposedAction>) {
+        actions.forEach { applyAiProposedAction(it) }
     }
 
     suspend fun applyAiProposedAction(action: AiProposedAction) {
@@ -502,18 +521,25 @@ class KalaRepository @Inject constructor(
         saveDailyLog(updated)
     }
 
-    suspend fun testCloudAiConnection(provider: AiProvider, key: String, modelId: String): Result<String> {
-        return cloudAiClient.testConnection(provider, key, modelId)
+    suspend fun testCloudAiConnection(
+        provider: AiProvider,
+        key: String,
+        modelId: String,
+        customBaseUrl: String = ""
+    ): Result<String> {
+        return cloudAiClient.testConnection(provider, key, modelId, customBaseUrl)
     }
 
     suspend fun updateAiSettings(
         enabled: Boolean,
         provider: AiProvider,
         geminiKey: String,
+        openAiKey: String,
         openRouterKey: String,
-        modelId: String
+        modelId: String,
+        customBaseUrl: String = ""
     ) {
-        preferences.updateAiConfig(enabled, provider, geminiKey, openRouterKey, modelId)
+        preferences.updateAiConfig(enabled, provider, geminiKey, openAiKey, openRouterKey, modelId, customBaseUrl)
     }
 
     suspend fun switchAppIconStyle(style: AppIconStyle) {

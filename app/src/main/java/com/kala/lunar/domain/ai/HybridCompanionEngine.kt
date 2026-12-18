@@ -28,13 +28,15 @@ class HybridCompanionEngine @Inject constructor(
         cloudEnabled: Boolean,
         provider: AiProvider,
         apiKey: String,
-        modelId: String
+        modelId: String,
+        customBaseUrl: String
     ): AiAssistantResponse {
         if (cloudEnabled && apiKey.isNotBlank()) {
             val cloudResult = cloudAiClient.ask(
                 provider = provider,
                 apiKey = apiKey,
                 modelId = modelId,
+                customBaseUrl = customBaseUrl,
                 query = query,
                 history = history,
                 todayEpochDay = todayEpochDay,
@@ -64,10 +66,11 @@ class HybridCompanionEngine @Inject constructor(
         cloudEnabled: Boolean,
         provider: AiProvider,
         apiKey: String,
-        modelId: String
+        modelId: String,
+        customBaseUrl: String
     ): ContextProfile {
         return if (cloudEnabled && apiKey.isNotBlank()) {
-            cloudAiClient.analyzeContextProfile(provider, apiKey, modelId, rawText, baseProfile)
+            cloudAiClient.analyzeContextProfile(provider, apiKey, modelId, customBaseUrl, rawText, baseProfile)
         } else {
             ContextProfileAnalyzer.analyzeLocally(rawText, baseProfile)
         }
@@ -81,10 +84,11 @@ class HybridCompanionEngine @Inject constructor(
         cloudEnabled: Boolean,
         provider: AiProvider,
         apiKey: String,
-        modelId: String
+        modelId: String,
+        customBaseUrl: String
     ): DailyWisdomBundle {
         return if (cloudEnabled && apiKey.isNotBlank()) {
-            cloudAiClient.generateDailyWisdom(provider, apiKey, modelId, todayEpochDay, prediction, profile, lunar)
+            cloudAiClient.generateDailyWisdom(provider, apiKey, modelId, customBaseUrl, todayEpochDay, prediction, profile, lunar)
         } else {
             CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
         }

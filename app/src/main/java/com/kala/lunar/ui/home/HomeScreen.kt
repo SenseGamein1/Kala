@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,30 +18,37 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.HealthAndSafety
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -55,6 +63,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
+import com.kala.lunar.domain.ai.CareKnowledgeEngine
+import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
 import com.kala.lunar.domain.model.AiAssistantResponse
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AppMode
@@ -62,9 +72,12 @@ import com.kala.lunar.ui.components.AiCommandDock
 import com.kala.lunar.ui.components.HeroLunarOrb
 import com.kala.lunar.ui.theme.KalaColors
 import com.kala.lunar.ui.theme.accentColor
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     dashboard: KalaDashboardSnapshot,
@@ -72,9 +85,11 @@ fun HomeScreen(
     isAiThinking: Boolean,
     isRefreshingWisdom: Boolean,
     aiResponse: AiAssistantResponse?,
+    previewEpochDay: Long?,
+    onSelectPreviewDate: (Long?) -> Unit,
     onAiQueryChange: (String) -> Unit,
     onAiSubmit: (String) -> Unit,
-    onConfirmAiAction: (AiProposedAction) -> Unit,
+    onConfirmAiActions: (List<AiProposedAction>) -> Unit,
     onDismissAiResponse: () -> Unit,
     onOpenChatDrawer: () -> Unit,
     onOpenAiSetup: () -> Unit,
@@ -89,14 +104,67 @@ fun HomeScreen(
     onOpenDoctorBrief: () -> Unit
 ) {
     val dateFmt = remember { DateTimeFormatter.ofPattern("MMM d") }
-    val prediction = dashboard.prediction
+    val fullDateFmt = remember { DateTimeFormatter.ofPattern("EEE, MMM d") }
+    val todayDay = dashboard.todayEpochDay
+    val effectiveDay = previewEpochDay ?: todayDay
+    val isFuturePreview = effectiveDay != todayDay
+
+    val futurePreview = remember(effectiveDay, dashboard.prediction, dashboard.profile) {
+        if (!isFuturePreview) null
+        else {
+            val lunar = MeeusLunarCalculator.calculateForDate(
+                epochDay = effectiveDay,
+                longitudeDeg = dashboard.profile.longitude,
+                timeZoneOffsetHours = dashboard.profile.timeZoneOffsetHours
+            )
+            CareKnowledgeEngine.buildFuturePreview(effectiveDay, dashboard.prediction, dashboard.profile, lunar)
+        }
+    }
+
+    val prediction = if (futurePreview != null) {
+        dashboard.prediction.copy(
+            currentCycleDay = futurePreview.estimatedCycleDay,
+            activePhase = futurePreview.estimatedPhase
+        )
+    } else dashboard.prediction
+    val displayLunar = futurePreview?.lunar ?: dashboard.lunarToday
+    val displayFeeling = futurePreview?.feeling ?: dashboard.feelingForecast
+    val displayActions = futurePreview?.actions ?: dashboard.thoughtfulActions
+
     val phaseColor = prediction.activePhase.accentColor()
     val todayLog = dashboard.logsByDay[dashboard.todayEpochDay]
     val cupsToday = todayLog?.hydrationCups ?: 0
 
+    var showDatePicker by remember { mutableStateOf(false) }
+
     // Opaque vertical gradient fills prevent GPU alpha overdraw on budget Mali/Adreno GPUs
     val cardBrush = remember {
         Brush.verticalGradient(colors = listOf(Color(0xFF151029), Color(0xFF0E0A1C)))
+    }
+
+    if (showDatePicker) {
+        val pickerState = rememberDatePickerState(
+            initialSelectedDateMillis = LocalDate.ofEpochDay(effectiveDay).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        )
+        DatePickerDialog(
+            onDismissRequest = { showDatePicker = false },
+            confirmButton = {
+                TextButton(onClick = {
+                    pickerState.selectedDateMillis?.let { ms ->
+                        val picked = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+                        onSelectPreviewDate(if (picked == todayDay) null else picked)
+                    }
+                    showDatePicker = false
+                }) { Text("Preview Date", color = KalaColors.RoseGold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDatePicker = false }) {
+                    Text("Cancel", color = KalaColors.LavenderMuted)
+                }
+            }
+        ) {
+            DatePicker(state = pickerState)
+        }
     }
 
     LazyColumn(
@@ -150,7 +218,7 @@ fun HomeScreen(
                 response = aiResponse,
                 onQueryChange = onAiQueryChange,
                 onSubmit = onAiSubmit,
-                onConfirmAction = onConfirmAiAction,
+                onConfirmActions = onConfirmAiActions,
                 onDismissResponse = onDismissAiResponse,
                 onOpenChatDrawer = onOpenChatDrawer,
                 onOpenAiSetup = onOpenAiSetup
@@ -161,9 +229,110 @@ fun HomeScreen(
         item(key = "hero_orb") {
             HeroLunarOrb(
                 prediction = prediction,
-                lunar = dashboard.lunarToday,
+                lunar = displayLunar,
                 onTapBreathing = onOpenBreathing
             )
+        }
+
+        // See Into the Future — Date Preview Horizon Selector
+        item(key = "future_sight_strip") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(cardBrush)
+                    .border(
+                        0.8.dp,
+                        if (isFuturePreview) phaseColor.copy(alpha = 0.65f) else KalaColors.IndigoBorder,
+                        RoundedCornerShape(18.dp)
+                    )
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isFuturePreview) {
+                                "Future Preview • ${LocalDate.ofEpochDay(effectiveDay).format(fullDateFmt)}"
+                            } else {
+                                "See Into the Future"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isFuturePreview) phaseColor else KalaColors.RoseGold
+                        )
+                    }
+                    if (isFuturePreview) {
+                        Text(
+                            text = "Back to Today",
+                            fontSize = 11.sp,
+                            color = KalaColors.ObsidianBg,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(KalaColors.RoseGold)
+                                .clickable { onSelectPreviewDate(null) }
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val quickOffsets = listOf(
+                        "Today" to todayDay,
+                        "+3d" to (todayDay + 3),
+                        "+7d" to (todayDay + 7),
+                        "+14d" to (todayDay + 14),
+                        "Next Tide" to dashboard.prediction.predictedNextStartEpochDay
+                    )
+                    quickOffsets.forEach { (lbl, dayVal) ->
+                        val active = effectiveDay == dayVal
+                        Text(
+                            text = lbl,
+                            fontSize = 11.sp,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            color = if (active) KalaColors.ObsidianBg else KalaColors.LavenderMuted,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (active) KalaColors.RoseGold else Color(0xFF191332))
+                                .clickable { onSelectPreviewDate(if (dayVal == todayDay) null else dayVal) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                    Text(
+                        text = "Pick Date…",
+                        fontSize = 11.sp,
+                        color = KalaColors.PhaseOvulatory,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF102022))
+                            .border(0.6.dp, KalaColors.PhaseOvulatory.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                            .clickable { showDatePicker = true }
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+
+                if (isFuturePreview) {
+                    val previewDateStr = LocalDate.ofEpochDay(effectiveDay).format(fullDateFmt)
+                    Text(
+                        text = "Ask AI how to plan for $previewDateStr →",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KalaColors.PhaseOvulatory,
+                        modifier = Modifier.clickable {
+                            onAiSubmit("On $previewDateStr (estimated Day ${prediction.currentCycleDay}, ${prediction.activePhase.title}), how is she likely feeling and what special should I plan?")
+                        }
+                    )
+                }
+            }
         }
 
         // Quick Actions + Hydration & Check-In Messages Strip
@@ -329,13 +498,13 @@ fun HomeScreen(
             }
         }
 
-        // Editorial Feeling Forecast
+        // Editorial Feeling Forecast (adapts dynamically to Today or Selected Future Date)
         item(key = "feeling_forecast") {
-            val feeling = dashboard.feelingForecast
+            val dateLabel = if (isFuturePreview) LocalDate.ofEpochDay(effectiveDay).format(dateFmt) else "Today"
             val title = if (dashboard.profile.mode == AppMode.COMPANION) {
-                "How She's Likely Feeling Today"
+                "How She's Likely Feeling ($dateLabel)"
             } else {
-                "How You May Feel Today"
+                "How You May Feel ($dateLabel)"
             }
             Column(
                 modifier = Modifier
@@ -348,23 +517,24 @@ fun HomeScreen(
             ) {
                 Text(title, style = MaterialTheme.typography.labelMedium, color = phaseColor)
                 Text(
-                    text = feeling.headline,
+                    text = displayFeeling.headline,
                     fontFamily = FontFamily.Serif,
                     fontSize = 20.sp,
                     lineHeight = 26.sp,
                     color = KalaColors.StarlightIvory
                 )
                 HorizontalDivider(color = KalaColors.IndigoBorder, thickness = 0.6.dp)
-                EditorialForecastRow("Physical", feeling.physicalEnergy)
+                EditorialForecastRow("Physical", displayFeeling.physicalEnergy)
                 HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
-                EditorialForecastRow("Emotional", feeling.emotionalBandwidth)
+                EditorialForecastRow("Emotional", displayFeeling.emotionalBandwidth)
                 HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
-                EditorialForecastRow("Focus", feeling.cognitiveFocus)
+                EditorialForecastRow("Focus", displayFeeling.cognitiveFocus)
             }
         }
 
-        // Thoughtful Things to Do Today
+        // Thoughtful Things to Do Today / On Future Date
         item(key = "thoughtful_actions") {
+            val dateLabel = if (isFuturePreview) "for ${LocalDate.ofEpochDay(effectiveDay).format(dateFmt)}" else "Today"
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -373,14 +543,14 @@ fun HomeScreen(
                     Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(17.dp))
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (dashboard.profile.mode == AppMode.COMPANION) "Thoughtful Things to Do Today" else "Gentle Self-Care Today",
+                        text = if (dashboard.profile.mode == AppMode.COMPANION) "Thoughtful Things to Do $dateLabel" else "Gentle Self-Care $dateLabel",
                         fontFamily = FontFamily.Serif,
                         fontSize = 19.sp,
                         color = KalaColors.StarlightIvory
                     )
                 }
 
-                dashboard.thoughtfulActions.forEach { action ->
+                displayActions.forEach { action ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

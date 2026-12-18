@@ -8,12 +8,9 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -36,7 +33,6 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.PersonOutline
@@ -47,12 +43,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -66,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -82,10 +78,20 @@ import com.kala.lunar.domain.model.AppMode
 import com.kala.lunar.domain.model.CompanionDistance
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.DailyWisdomBundle
+import com.kala.lunar.ui.components.KalaDropdownField
+import com.kala.lunar.ui.components.KalaMenuCard
+import com.kala.lunar.ui.components.KalaSheetHeader
+import com.kala.lunar.ui.components.KalaTextField
 import com.kala.lunar.ui.theme.KalaColors
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private enum class NotificationStyleMode(val label: String) {
+    POETIC("Poetic Lunar Phrasing"),
+    STANDARD("Standard Cycle & Tithi"),
+    CUSTOM("Custom Reminder Text")
+}
 
 @Composable
 fun SettingsScreen(
@@ -106,6 +112,15 @@ fun SettingsScreen(
 ) {
     val settings = dashboard.settings
     var customNotifText by remember(settings.customNotificationText) { mutableStateOf(settings.customNotificationText) }
+    var notifMode by remember(settings.ultraDiscreetNotifications, settings.customNotificationText) {
+        mutableStateOf(
+            when {
+                settings.customNotificationText.isNotBlank() -> NotificationStyleMode.CUSTOM
+                settings.ultraDiscreetNotifications -> NotificationStyleMode.POETIC
+                else -> NotificationStyleMode.STANDARD
+            }
+        )
+    }
     var pinInput by remember { mutableStateOf("") }
 
     LazyColumn(
@@ -121,262 +136,196 @@ fun SettingsScreen(
                     fontSize = 24.sp,
                     color = KalaColors.StarlightIvory
                 )
-                Text("Privacy-first controls, encrypted sync & context tuning.", style = MaterialTheme.typography.bodySmall)
+                Text("Consistent cosmic controls, AI backend & encrypted sync.", style = MaterialTheme.typography.bodySmall)
             }
         }
 
-        // Context Profile, Guide & BYOK AI
+        // Context Profile, AI & Guide
         item(key = "context_and_ai") {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = KalaColors.IndigoCard,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenProfileSheet),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = KalaColors.RoseGold)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Her Rhythm & World Profile", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "${dashboard.profile.mode.label} • Age ${dashboard.profile.exactAge} • ${dashboard.profile.cityName}",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Text("Edit", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
+            KalaMenuCard {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenProfileSheet),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.PersonOutline, contentDescription = null, tint = KalaColors.RoseGold)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Her Rhythm & World Profile", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            "${dashboard.profile.mode.label} • Age ${dashboard.profile.exactAge} • ${dashboard.profile.cityName}",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
+                    Text("Edit", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
+                }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenAiWizard),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.PhaseOvulatory)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Hybrid Cloud AI (Optional BYOK)", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                if (settings.cloudAiEnabled) "${settings.aiProvider.displayName} • ${settings.aiModelId}"
-                                else "100% Offline Local Engine active (tap to connect Gemini Free Tier)",
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                        Text("Setup", style = MaterialTheme.typography.labelMedium, color = KalaColors.PhaseOvulatory)
-                    }
+                HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.6.dp)
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable(onClick = onOpenGuide),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, tint = KalaColors.LavenderMuted)
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Feature Tour & AI Context Setup", style = MaterialTheme.typography.titleMedium)
-                            Text("View every feature guide & context examples", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Text("Open", style = MaterialTheme.typography.labelMedium, color = KalaColors.LavenderMuted)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenAiWizard),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.PhaseOvulatory)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("AI Engine (Gemini / ChatGPT / OpenRouter)", style = MaterialTheme.typography.titleMedium)
+                        Text(
+                            if (settings.cloudAiEnabled) "${settings.aiProvider.displayName} • ${settings.aiModelId}"
+                            else "100% Offline Local Engine (tap to add Gemini or ChatGPT key)",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
+                    Text("Setup", style = MaterialTheme.typography.labelMedium, color = KalaColors.PhaseOvulatory)
+                }
+
+                HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.6.dp)
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenGuide),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.AutoMirrored.Rounded.HelpOutline, contentDescription = null, tint = KalaColors.LavenderMuted)
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Feature Tour & AI Context Setup", style = MaterialTheme.typography.titleMedium)
+                        Text("View every feature guide & context examples", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Text("Open", style = MaterialTheme.typography.labelMedium, color = KalaColors.LavenderMuted)
                 }
             }
         }
 
         // Google Drive Auto-Backup + Local SAF
         item(key = "backup_section") {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = KalaColors.VelvetSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = KalaColors.PhaseOvulatory)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column {
-                            Text("Google Drive & Local Journal Backup", style = MaterialTheme.typography.titleMedium)
-                            val lastTime = if (settings.lastBackupEpochMs > 0L) {
-                                Instant.ofEpochMilli(settings.lastBackupEpochMs)
-                                    .atZone(ZoneId.systemDefault())
-                                    .format(DateTimeFormatter.ofPattern("dd MMM, HH:mm"))
-                            } else "Never"
-                            Text("${settings.lastBackupStatus} • Last: $lastTime", style = MaterialTheme.typography.bodySmall)
-                        }
+            KalaMenuCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.CloudDone, contentDescription = null, tint = KalaColors.PhaseOvulatory)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column {
+                        Text("Google Drive & Local Journal Backup", style = MaterialTheme.typography.titleMedium)
+                        val lastTime = if (settings.lastBackupEpochMs > 0L) {
+                            Instant.ofEpochMilli(settings.lastBackupEpochMs)
+                                .atZone(ZoneId.systemDefault())
+                                .format(DateTimeFormatter.ofPattern("dd MMM, HH:mm"))
+                        } else "Never"
+                        Text("${settings.lastBackupStatus} • Last: $lastTime", style = MaterialTheme.typography.bodySmall)
                     }
+                }
 
-                    Text(
-                        "Single-file Markdown + lossless JSON block (Kala_Backups/Kala_Cycle_Journal.md) using minimal drive.file scope.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
+                Text(
+                    "Single-file Markdown + lossless JSON block (Kala_Backups/Kala_Cycle_Journal.md) using minimal drive.file scope.",
+                    style = MaterialTheme.typography.bodySmall
+                )
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Auto-sync over Wi-Fi only", style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = settings.driveWifiOnly, onCheckedChange = onToggleDriveWifiOnly)
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = onBackupDriveNow,
+                        colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
                     ) {
-                        Text("Auto-sync over Wi-Fi only", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = settings.driveWifiOnly, onCheckedChange = onToggleDriveWifiOnly)
+                        Text("Backup to Drive", color = KalaColors.ObsidianBg)
                     }
-
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(
-                            onClick = onBackupDriveNow,
-                            colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Backup to Drive", color = KalaColors.ObsidianBg)
-                        }
-                        OutlinedButton(
-                            onClick = onRestoreDriveNow,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Restore Drive", color = KalaColors.StarlightIvory)
-                        }
+                    OutlinedButton(
+                        onClick = onRestoreDriveNow,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Restore Drive", color = KalaColors.StarlightIvory)
                     }
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = onExportSaf,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Export .md", color = KalaColors.LavenderMuted)
-                        }
-                        OutlinedButton(
-                            onClick = onImportSaf,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Text("Import .md", color = KalaColors.LavenderMuted)
-                        }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onExportSaf, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Export .md", color = KalaColors.LavenderMuted)
+                    }
+                    OutlinedButton(onClick = onImportSaf, shape = RoundedCornerShape(14.dp), modifier = Modifier.weight(1f)) {
+                        Text("Import .md", color = KalaColors.LavenderMuted)
                     }
                 }
             }
         }
 
-        // App Appearance & Home Icon Switcher
+        // App Appearance & Home Icon Dropdown
         item(key = "app_appearance_icons") {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = KalaColors.IndigoCard,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("App Appearance & Home Icon", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "Personalize how Kalā's icon and title appear on your phone's launcher.",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        AppIconStyle.entries.forEach { style ->
-                            val selected = settings.activeIconStyle == style
-                            Column(
-                                modifier = Modifier
-                                    .width(102.dp)
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (selected) KalaColors.IndigoElevated else KalaColors.VelvetSurface)
-                                    .border(
-                                        1.dp,
-                                        if (selected) KalaColors.RoseGold else KalaColors.IndigoBorder,
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .clickable { onSwitchAppIconStyle(style) }
-                                    .padding(10.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(CircleShape)
-                                        .background(KalaColors.ObsidianBg)
-                                        .border(1.dp, if (selected) KalaColors.RoseGold else KalaColors.LavenderDim, CircleShape),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(style.title.take(1), fontWeight = FontWeight.Bold, color = KalaColors.RoseGold)
-                                }
-                                Spacer(modifier = Modifier.height(6.dp))
-                                Text(style.title, style = MaterialTheme.typography.labelMedium, color = KalaColors.StarlightIvory)
-                                Text(style.subtitle, style = MaterialTheme.typography.bodySmall, maxLines = 1)
-                            }
-                        }
-                    }
-                }
+            KalaMenuCard {
+                Text("App Appearance & Home Icon", style = MaterialTheme.typography.titleMedium)
+                Text("Personalize how Kalā's icon and title appear on your phone's launcher.", style = MaterialTheme.typography.bodySmall)
+                KalaDropdownField(
+                    label = "Launcher Icon & Title",
+                    selectedLabel = "${settings.activeIconStyle.title} — ${settings.activeIconStyle.subtitle}",
+                    options = AppIconStyle.entries.map { it to "${it.title} (${it.subtitle})" },
+                    isSelected = { it == settings.activeIconStyle },
+                    onSelect = onSwitchAppIconStyle
+                )
             }
         }
 
-        // Poetic Notification Engine
+        // Poetic Notification Engine with Dropdown + Custom option
         item(key = "stealth_notifications") {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = KalaColors.VelvetSurface,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = KalaColors.RoseGold)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Gentle Notification Wording", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Daily rhythm reminders", style = MaterialTheme.typography.bodySmall)
-                        Switch(
-                            checked = settings.notificationsEnabled,
-                            onCheckedChange = { onUpdateNotifications(it, settings.ultraDiscreetNotifications, customNotifText) }
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Poetic Lunar Phrasing", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
-                            Text("e.g. \"Lunar rhythm shifted to Waxing Phase\"", style = MaterialTheme.typography.bodySmall)
+            KalaMenuCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.NotificationsNone, contentDescription = null, tint = KalaColors.RoseGold)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Gentle Notification Wording", style = MaterialTheme.typography.titleMedium)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Daily rhythm reminders", style = MaterialTheme.typography.bodySmall)
+                    Switch(
+                        checked = settings.notificationsEnabled,
+                        onCheckedChange = {
+                            onUpdateNotifications(it, notifMode == NotificationStyleMode.POETIC, if (notifMode == NotificationStyleMode.CUSTOM) customNotifText else "")
                         }
-                        Switch(
-                            checked = settings.ultraDiscreetNotifications,
-                            onCheckedChange = { onUpdateNotifications(settings.notificationsEnabled, it, customNotifText) }
-                        )
+                    )
+                }
+
+                KalaDropdownField(
+                    label = "Notification Style",
+                    selectedLabel = notifMode.label,
+                    options = NotificationStyleMode.entries.map { it to it.label },
+                    isSelected = { it == notifMode },
+                    onSelect = { chosen ->
+                        notifMode = chosen
+                        if (chosen != NotificationStyleMode.CUSTOM) {
+                            customNotifText = ""
+                            onUpdateNotifications(settings.notificationsEnabled, chosen == NotificationStyleMode.POETIC, "")
+                        }
                     }
-                    OutlinedTextField(
+                )
+
+                if (notifMode == NotificationStyleMode.CUSTOM) {
+                    KalaTextField(
                         value = customNotifText,
                         onValueChange = { customNotifText = it },
-                        label = { Text("Custom reminder text (optional)") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        label = "Custom reminder text",
+                        placeholder = "Evening check-in"
                     )
                     OutlinedButton(
-                        onClick = { onUpdateNotifications(settings.notificationsEnabled, settings.ultraDiscreetNotifications, customNotifText) },
+                        onClick = { onUpdateNotifications(settings.notificationsEnabled, false, customNotifText) },
                         shape = RoundedCornerShape(12.dp)
                     ) {
-                        Text("Save Notification Wording", color = KalaColors.RoseGold)
+                        Text("Save Custom Reminder", color = KalaColors.RoseGold)
                     }
                 }
             }
@@ -384,64 +333,56 @@ fun SettingsScreen(
 
         // Security Suite
         item(key = "security_suite") {
-            Surface(
-                shape = RoundedCornerShape(20.dp),
-                color = KalaColors.IndigoCard,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
-            ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Rounded.Lock, contentDescription = null, tint = KalaColors.PhaseLuteal)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("App Lock & Screen Privacy", style = MaterialTheme.typography.titleMedium)
-                    }
+            KalaMenuCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Lock, contentDescription = null, tint = KalaColors.PhaseLuteal)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("App Lock & Screen Privacy", style = MaterialTheme.typography.titleMedium)
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Biometric unlock on launch", style = MaterialTheme.typography.bodySmall)
-                        Switch(checked = settings.biometricLockEnabled, onCheckedChange = onToggleBiometric)
-                    }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Biometric unlock on launch", style = MaterialTheme.typography.bodySmall)
+                    Switch(checked = settings.biometricLockEnabled, onCheckedChange = onToggleBiometric)
+                }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Block OS Screenshots (FLAG_SECURE)", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
-                            Text("Hides recents thumbnail & disables screenshots", style = MaterialTheme.typography.bodySmall)
-                        }
-                        Switch(checked = settings.flagSecureEnabled, onCheckedChange = onToggleFlagSecure)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Block OS Screenshots (FLAG_SECURE)", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+                        Text("Hides recents thumbnail & disables screenshots", style = MaterialTheme.typography.bodySmall)
                     }
+                    Switch(checked = settings.flagSecureEnabled, onCheckedChange = onToggleFlagSecure)
+                }
 
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        KalaTextField(
                             value = pinInput,
                             onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) pinInput = it },
-                            label = { Text(if (settings.pinHash.isBlank()) "Set 4-digit PIN" else "Update 4-digit PIN") },
+                            label = if (settings.pinHash.isBlank()) "Set 4-digit PIN" else "Update 4-digit PIN",
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                            visualTransformation = PasswordVisualTransformation(),
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            visualTransformation = PasswordVisualTransformation()
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Button(
-                            onClick = {
-                                if (pinInput.length == 4 || pinInput.isEmpty()) {
-                                    onSetPin(pinInput)
-                                    pinInput = ""
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Text(if (pinInput.isEmpty() && settings.pinHash.isNotBlank()) "Clear" else "Save", color = KalaColors.ObsidianBg)
-                        }
+                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Button(
+                        onClick = {
+                            if (pinInput.length == 4 || pinInput.isEmpty()) {
+                                onSetPin(pinInput)
+                                pinInput = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text(if (pinInput.isEmpty() && settings.pinHash.isNotBlank()) "Clear" else "Save", color = KalaColors.ObsidianBg)
                     }
                 }
             }
@@ -449,7 +390,7 @@ fun SettingsScreen(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileEditorSheet(
     initial: ContextProfile,
@@ -462,8 +403,11 @@ fun ProfileEditorSheet(
     var mode by remember { mutableStateOf(initial.mode) }
     var distance by remember { mutableStateOf(initial.distance) }
     var cycleLen by remember { mutableIntStateOf(initial.baselineCycleLength) }
+    var customCycleLen by remember { mutableStateOf(false) }
     var bleedLen by remember { mutableIntStateOf(initial.baselineBleedLength) }
+    var customBleedLen by remember { mutableStateOf(false) }
     var exactAge by remember { mutableIntStateOf(initial.exactAge.coerceIn(13, 60)) }
+    var customAge by remember { mutableStateOf(false) }
     var lengthensStress by remember { mutableStateOf(initial.lengthensUnderStress) }
     var lifestyle by remember { mutableStateOf(initial.lifestyleNotes) }
     var comfort by remember { mutableStateOf(initial.comfortFoodsAndDrinks) }
@@ -472,12 +416,17 @@ fun ProfileEditorSheet(
     var affection by remember { mutableStateOf(initial.preferredAffectionStyle) }
     var rawStory by remember { mutableStateOf(initial.rawContextStory) }
     var aiSummary by remember { mutableStateOf(initial.aiContextSummary) }
-    var selectedCity by remember {
-        mutableStateOf(
-            MeeusLunarCalculator.curatedCities.firstOrNull { it.name == initial.cityName }
-                ?: MeeusLunarCalculator.curatedCities.first()
-        )
-    }
+
+    val presetCity = MeeusLunarCalculator.curatedCities.firstOrNull { it.name == initial.cityName }
+    var isCustomCity by remember { mutableStateOf(presetCity == null) }
+    var cityName by remember { mutableStateOf(initial.cityName) }
+    var latText by remember { mutableStateOf(initial.latitude.toString()) }
+    var lonText by remember { mutableStateOf(initial.longitude.toString()) }
+    var tzText by remember { mutableStateOf(initial.timeZoneOffsetHours.toString()) }
+
+    val ageOptions = remember { (16..38).toList() }
+    val cycleOptions = remember { (24..36).toList() }
+    val bleedOptions = remember { (3..7).toList() }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -490,113 +439,159 @@ fun ProfileEditorSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Her Rhythm & World Profile", style = MaterialTheme.typography.headlineSmall)
-            Text("Paste or write context naturally and let AI calibrate predictions & daily care.", style = MaterialTheme.typography.bodySmall)
+            KalaSheetHeader(
+                title = "Her Rhythm & World Profile",
+                subtitle = "Describe life context naturally or choose structured options below.",
+                onDismiss = onDismiss
+            )
 
-            // AI Context Input Box + Auto-Fill
-            OutlinedTextField(
+            KalaTextField(
                 value = rawStory,
                 onValueChange = { rawStory = it },
-                label = { Text("Describe life context (e.g. NEET prep, sleep, habits)") },
-                placeholder = { Text("She is 20, preparing for NEET UG, cycles stretch under stress...") },
-                minLines = 3,
-                modifier = Modifier.fillMaxWidth()
+                label = "AI Context Story (e.g. NEET prep, sleep, habits)",
+                placeholder = "She is 20, preparing for NEET UG, cycles stretch under stress...",
+                singleLine = false,
+                minLines = 3
             )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        val current = ContextProfile(
-                            mode = mode,
-                            distance = distance,
-                            baselineCycleLength = cycleLen,
-                            baselineBleedLength = bleedLen,
-                            exactAge = exactAge,
-                            ageRange = exactAge.toString(),
-                            lengthensUnderStress = lengthensStress,
-                            lifestyleNotes = lifestyle,
-                            comfortFoodsAndDrinks = comfort,
-                            calmingHabits = habits,
-                            thingsToAvoid = avoid,
-                            preferredAffectionStyle = affection,
-                            rawContextStory = rawStory,
-                            aiContextSummary = aiSummary,
-                            cityName = selectedCity.name,
-                            latitude = selectedCity.latitude,
-                            longitude = selectedCity.longitude,
-                            timeZoneOffsetHours = selectedCity.timeZoneOffsetHours
-                        )
-                        onAnalyzeStory(rawStory, current) { parsed ->
-                            mode = parsed.mode
-                            distance = parsed.distance
-                            cycleLen = parsed.baselineCycleLength
-                            bleedLen = parsed.baselineBleedLength
-                            exactAge = parsed.exactAge
-                            lengthensStress = parsed.lengthensUnderStress
-                            lifestyle = parsed.lifestyleNotes
-                            comfort = parsed.comfortFoodsAndDrinks
-                            habits = parsed.calmingHabits
-                            avoid = parsed.thingsToAvoid
-                            affection = parsed.preferredAffectionStyle
-                            aiSummary = parsed.aiContextSummary
-                        }
-                    },
-                    enabled = rawStory.isNotBlank() && !isAnalyzing,
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    if (isAnalyzing) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = KalaColors.RoseGold)
-                    } else {
-                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(16.dp))
+
+            OutlinedButton(
+                onClick = {
+                    val current = ContextProfile(
+                        mode = mode,
+                        distance = distance,
+                        baselineCycleLength = cycleLen,
+                        baselineBleedLength = bleedLen,
+                        exactAge = exactAge,
+                        ageRange = exactAge.toString(),
+                        lengthensUnderStress = lengthensStress,
+                        lifestyleNotes = lifestyle,
+                        comfortFoodsAndDrinks = comfort,
+                        calmingHabits = habits,
+                        thingsToAvoid = avoid,
+                        preferredAffectionStyle = affection,
+                        rawContextStory = rawStory,
+                        aiContextSummary = aiSummary,
+                        cityName = cityName,
+                        latitude = latText.toDoubleOrNull() ?: initial.latitude,
+                        longitude = lonText.toDoubleOrNull() ?: initial.longitude,
+                        timeZoneOffsetHours = tzText.toDoubleOrNull() ?: initial.timeZoneOffsetHours
+                    )
+                    onAnalyzeStory(rawStory, current) { parsed ->
+                        mode = parsed.mode
+                        distance = parsed.distance
+                        cycleLen = parsed.baselineCycleLength
+                        bleedLen = parsed.baselineBleedLength
+                        exactAge = parsed.exactAge
+                        lengthensStress = parsed.lengthensUnderStress
+                        lifestyle = parsed.lifestyleNotes
+                        comfort = parsed.comfortFoodsAndDrinks
+                        habits = parsed.calmingHabits
+                        avoid = parsed.thingsToAvoid
+                        affection = parsed.preferredAffectionStyle
+                        aiSummary = parsed.aiContextSummary
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Analyze & Fill with AI", color = KalaColors.RoseGold)
+                },
+                enabled = rawStory.isNotBlank() && !isAnalyzing,
+                shape = RoundedCornerShape(14.dp)
+            ) {
+                if (isAnalyzing) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = KalaColors.RoseGold)
+                } else {
+                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(16.dp))
                 }
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Analyze & Auto-Fill Profile with AI", color = KalaColors.RoseGold)
             }
+
             if (aiSummary.isNotBlank()) {
                 Text("AI Calibration: $aiSummary", style = MaterialTheme.typography.bodySmall, color = KalaColors.PhaseOvulatory)
             }
 
-            Text("Tracking Mode", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AppMode.entries.forEach { m ->
-                    FilterChip(selected = mode == m, onClick = { mode = m }, label = { Text(m.label) })
-                }
-            }
+            KalaDropdownField(
+                label = "Tracking Mode",
+                selectedLabel = mode.label,
+                options = AppMode.entries.map { it to it.label },
+                isSelected = { it == mode },
+                onSelect = { mode = it }
+            )
 
             if (mode == AppMode.COMPANION) {
-                Text("Presence & Distance", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CompanionDistance.entries.forEach { d ->
-                        FilterChip(selected = distance == d, onClick = { distance = d }, label = { Text(d.label) })
-                    }
+                KalaDropdownField(
+                    label = "Presence & Distance",
+                    selectedLabel = distance.label,
+                    options = CompanionDistance.entries.map { it to it.label },
+                    isSelected = { it == distance },
+                    onSelect = { distance = it }
+                )
+            }
+
+            // Exact Age dropdown + Custom option
+            KalaDropdownField(
+                label = "Exact Age",
+                selectedLabel = "$exactAge years",
+                options = ageOptions.map { it to "$it years" },
+                isSelected = { it == exactAge },
+                onSelect = {
+                    customAge = false
+                    exactAge = it
+                },
+                customOptionLabel = "Custom age...",
+                isCustomSelected = customAge || exactAge !in ageOptions,
+                onSelectCustom = { customAge = true }
+            )
+            if (customAge || exactAge !in ageOptions) {
+                KalaTextField(
+                    value = exactAge.toString(),
+                    onValueChange = { v -> v.toIntOrNull()?.let { exactAge = it.coerceIn(13, 60) } },
+                    label = "Enter exact age (13–60)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(modifier = Modifier.weight(1f)) {
+                    KalaDropdownField(
+                        label = "Cycle Length",
+                        selectedLabel = "$cycleLen days",
+                        options = cycleOptions.map { it to "$it days" },
+                        isSelected = { it == cycleLen },
+                        onSelect = { customCycleLen = false; cycleLen = it },
+                        customOptionLabel = "Custom...",
+                        isCustomSelected = customCycleLen || cycleLen !in cycleOptions,
+                        onSelectCustom = { customCycleLen = true }
+                    )
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    KalaDropdownField(
+                        label = "Bleed Length",
+                        selectedLabel = "$bleedLen days",
+                        options = bleedOptions.map { it to "$it days" },
+                        isSelected = { it == bleedLen },
+                        onSelect = { customBleedLen = false; bleedLen = it },
+                        customOptionLabel = "Custom...",
+                        isCustomSelected = customBleedLen || bleedLen !in bleedOptions,
+                        onSelectCustom = { customBleedLen = true }
+                    )
                 }
             }
 
-            // Exact Age + Cycle/Bleed baselines
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Exact Age: $exactAge yrs", style = MaterialTheme.typography.bodySmall, color = KalaColors.RoseGold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = { if (exactAge > 13) exactAge-- }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("-") }
-                        OutlinedButton(onClick = { if (exactAge < 60) exactAge++ }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+") }
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Cycle: ${cycleLen}d", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = { if (cycleLen > 21) cycleLen-- }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("-") }
-                        OutlinedButton(onClick = { if (cycleLen < 42) cycleLen++ }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+") }
-                    }
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text("Bleed: ${bleedLen}d", style = MaterialTheme.typography.bodySmall)
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OutlinedButton(onClick = { if (bleedLen > 2) bleedLen-- }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("-") }
-                        OutlinedButton(onClick = { if (bleedLen < 9) bleedLen++ }, contentPadding = PaddingValues(horizontal = 10.dp)) { Text("+") }
-                    }
-                }
+            if (customCycleLen || cycleLen !in cycleOptions) {
+                KalaTextField(
+                    value = cycleLen.toString(),
+                    onValueChange = { v -> v.toIntOrNull()?.let { cycleLen = it.coerceIn(21, 45) } },
+                    label = "Custom baseline cycle length (21–45)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+            }
+            if (customBleedLen || bleedLen !in bleedOptions) {
+                KalaTextField(
+                    value = bleedLen.toString(),
+                    onValueChange = { v -> v.toIntOrNull()?.let { bleedLen = it.coerceIn(2, 10) } },
+                    label = "Custom bleed length (2–10)",
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
             }
 
             Row(
@@ -608,22 +603,43 @@ fun ProfileEditorSheet(
                 Switch(checked = lengthensStress, onCheckedChange = { lengthensStress = it })
             }
 
-            Text("Lunar Location (City Picker — No GPS Required)", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                MeeusLunarCalculator.curatedCities.take(10).forEach { city ->
-                    FilterChip(
-                        selected = selectedCity.name == city.name,
-                        onClick = { selectedCity = city },
-                        label = { Text(city.name) }
-                    )
+            // Lunar City Dropdown + Custom Coordinates
+            KalaDropdownField(
+                label = "Lunar City (Astronomical Tithi)",
+                selectedLabel = if (isCustomCity) "$cityName (Custom)" else cityName,
+                options = MeeusLunarCalculator.curatedCities.map { it to it.name },
+                isSelected = { !isCustomCity && it.name == cityName },
+                onSelect = { c ->
+                    isCustomCity = false
+                    cityName = c.name
+                    latText = c.latitude.toString()
+                    lonText = c.longitude.toString()
+                    tzText = c.timeZoneOffsetHours.toString()
+                },
+                customOptionLabel = "Custom city & coordinates...",
+                isCustomSelected = isCustomCity,
+                onSelectCustom = { isCustomCity = true }
+            )
+            if (isCustomCity) {
+                KalaTextField(value = cityName, onValueChange = { cityName = it }, label = "City Name")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(modifier = Modifier.weight(1f)) {
+                        KalaTextField(value = latText, onValueChange = { latText = it }, label = "Lat", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        KalaTextField(value = lonText, onValueChange = { lonText = it }, label = "Lon", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
+                    Box(modifier = Modifier.weight(1f)) {
+                        KalaTextField(value = tzText, onValueChange = { tzText = it }, label = "UTC+", keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal))
+                    }
                 }
             }
 
-            OutlinedTextField(value = lifestyle, onValueChange = { lifestyle = it }, label = { Text("Daily lifestyle & stressors") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = comfort, onValueChange = { comfort = it }, label = { Text("Favorite warm drinks / comfort foods") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = habits, onValueChange = { habits = it }, label = { Text("Calming habits") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = avoid, onValueChange = { avoid = it }, label = { Text("Things to avoid when stressed") }, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(value = affection, onValueChange = { affection = it }, label = { Text("Preferred affection style") }, modifier = Modifier.fillMaxWidth())
+            KalaTextField(value = lifestyle, onValueChange = { lifestyle = it }, label = "Daily lifestyle & stressors")
+            KalaTextField(value = comfort, onValueChange = { comfort = it }, label = "Favorite warm drinks / comfort foods")
+            KalaTextField(value = habits, onValueChange = { habits = it }, label = "Calming habits")
+            KalaTextField(value = avoid, onValueChange = { avoid = it }, label = "Things to avoid when stressed")
+            KalaTextField(value = affection, onValueChange = { affection = it }, label = "Preferred affection style")
 
             Spacer(modifier = Modifier.height(6.dp))
             Button(
@@ -644,10 +660,10 @@ fun ProfileEditorSheet(
                             preferredAffectionStyle = affection,
                             rawContextStory = rawStory,
                             aiContextSummary = aiSummary,
-                            cityName = selectedCity.name,
-                            latitude = selectedCity.latitude,
-                            longitude = selectedCity.longitude,
-                            timeZoneOffsetHours = selectedCity.timeZoneOffsetHours
+                            cityName = cityName.ifBlank { "Bengaluru" },
+                            latitude = latText.toDoubleOrNull() ?: initial.latitude,
+                            longitude = lonText.toDoubleOrNull() ?: initial.longitude,
+                            timeZoneOffsetHours = tzText.toDoubleOrNull() ?: initial.timeZoneOffsetHours
                         )
                     )
                 },
@@ -679,12 +695,12 @@ fun WelcomeGuideAndContextSheet(
 
     val features = remember {
         listOf(
-            "Top AI Command Dock & Chat" to "Type naturally ('Cramps yesterday, bleeding started tonight', 'Push prediction +3d due to exam stress', or 'What special thing should I do tonight?') to update logs, shift predictions, edit context, or chat with Gemini.",
-            "Companion Forecast & Daily Wisdom" to "See how she is likely feeling today, thoughtful In-Person or Long-Distance gestures, 1-tap Check-In texts, and daily AI cycle tips & life facts.",
-            "Cosmic Lunar Calendar" to "Scroll through astronomical moon phases, filter Bleed/Fertile/Logged days, inspect any future or past date, and separate pre-bleed cramps from true Day 1.",
-            "Hormone Spline & Clinical Brief" to "Drag along Estrogen, Progesterone, and LH curves, track stress correlations, manage cycle history, and generate a 1-tap Doctor Visit Brief.",
-            "Lunar Heritage & Ritu-Charya" to "Explore local Jean Meeus Tithi math, Chandra Kalā energy focus points, and Ayurvedic nourishment matched to today's phase.",
-            "Vault, Appearance & Backup" to "Customize home icon & title, enable poetic notifications, lock with Biometrics/PIN, export 9:16 PNG or A4 PDF summaries, and sync lossless .md backups."
+            "Top AI Command Dock & Full Chat" to "Powered by Gemini or ChatGPT (or offline engine). Tell Kalā anything ('Cramps yesterday, bleeding started tonight', 'Push prediction +3d due to exam stress', 'Update profile') or ask open-ended questions.",
+            "See Into the Future (Home Horizon)" to "Select +3d, +7d, +14d, Next Tide, or pick any date right on Home to preview her predicted cycle phase, Moon Tithi, emotional/physical state, and thoughtful plans.",
+            "Companion Forecast & Daily AI Wisdom" to "Tailored In-Person or Long-Distance gestures, 1-tap Check-In texts, quick hydration counter, and daily AI tips, cycle science facts & life insights.",
+            "Cosmic Lunar Calendar" to "Single-canvas 60fps calendar with moon phases, Bleed/Fertile/Logged filters, month jump pills, future date previews, and 1-tap Day 1 vs Pre-Bleed classification.",
+            "Hormone Spline & Clinical Brief" to "Scrub Estrogen, Progesterone, and LH curves, track stress shifts, manage cycle history, and generate a 1-tap Doctor Visit Brief.",
+            "Appearance, Share Studio & Backup" to "Customize home icon & title, enable poetic notifications, lock with PIN/Biometrics, export 9:16 PNG or A4 PDF cards, and sync lossless .md backups."
         )
     }
 
@@ -700,18 +716,17 @@ fun WelcomeGuideAndContextSheet(
                 .fillMaxHeight(0.9f)
                 .padding(horizontal = 20.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("Welcome to Kalā", fontFamily = FontFamily.Serif, fontSize = 24.sp, color = KalaColors.StarlightIvory)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = step == 0, onClick = { step = 0 }, label = { Text("Features") })
-                    FilterChip(selected = step == 1, onClick = { step = 1 }, label = { Text("AI Context") })
-                }
-            }
+            KalaSheetHeader(
+                title = "Welcome to Kalā",
+                subtitle = "Feature guide & AI context calibration",
+                onDismiss = onDismiss
+            )
 
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = step == 0, onClick = { step = 0 }, label = { Text("1. Feature Guide") })
+                FilterChip(selected = step == 1, onClick = { step = 1 }, label = { Text("2. AI Context & Age") })
+            }
             Spacer(modifier = Modifier.height(10.dp))
 
             Column(
@@ -721,11 +736,6 @@ fun WelcomeGuideAndContextSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (step == 0) {
-                    Text(
-                        "How every feature in Kalā works together:",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = KalaColors.RoseGold
-                    )
                     features.forEach { (title, desc) ->
                         Column(
                             modifier = Modifier
@@ -742,18 +752,18 @@ fun WelcomeGuideAndContextSheet(
                     }
                 } else {
                     Text(
-                        "Tell Kalā about her lifestyle, exam prep, age, and comforts so AI predictions & daily care adapt automatically:",
+                        "Tell Kalā about her lifestyle, exam prep, exact age, and comforts so AI predictions & daily care adapt automatically:",
                         style = MaterialTheme.typography.bodySmall,
                         color = KalaColors.LavenderMuted
                     )
 
-                    OutlinedTextField(
+                    KalaTextField(
                         value = story,
                         onValueChange = { story = it },
-                        label = { Text("Context Story (e.g. NEET prep, age, habits)") },
-                        placeholder = { Text("She is 20, preparing for NEET UG, long study hours...") },
-                        minLines = 3,
-                        modifier = Modifier.fillMaxWidth()
+                        label = "Context Story (e.g. NEET prep, age, habits)",
+                        placeholder = "She is 20, preparing for NEET UG, long study hours...",
+                        singleLine = false,
+                        minLines = 3
                     )
 
                     Text("Tap an Example Context to load:", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
@@ -773,23 +783,13 @@ fun WelcomeGuideAndContextSheet(
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text("Exact Age: ${workingProfile.exactAge} yrs", style = MaterialTheme.typography.bodyMedium, color = KalaColors.RoseGold)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                val nextAge = (workingProfile.exactAge - 1).coerceAtLeast(13)
-                                workingProfile = workingProfile.copy(exactAge = nextAge, ageRange = nextAge.toString())
-                            }) { Text("-") }
-                            OutlinedButton(onClick = {
-                                val nextAge = (workingProfile.exactAge + 1).coerceAtMost(60)
-                                workingProfile = workingProfile.copy(exactAge = nextAge, ageRange = nextAge.toString())
-                            }) { Text("+") }
-                        }
-                    }
+                    KalaDropdownField(
+                        label = "Exact Age",
+                        selectedLabel = "${workingProfile.exactAge} years",
+                        options = (16..38).map { it to "$it years" },
+                        isSelected = { it == workingProfile.exactAge },
+                        onSelect = { workingProfile = workingProfile.copy(exactAge = it, ageRange = it.toString()) }
+                    )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
@@ -810,7 +810,7 @@ fun WelcomeGuideAndContextSheet(
                             }
                         }
                         OutlinedButton(onClick = onOpenAiWizard, shape = RoundedCornerShape(14.dp)) {
-                            Text("Gemini Key", color = KalaColors.PhaseOvulatory)
+                            Text("AI Key", color = KalaColors.PhaseOvulatory)
                         }
                     }
 
@@ -900,8 +900,11 @@ fun CheckInMessagesSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Gentle Check-In Messages", style = MaterialTheme.typography.headlineSmall)
-            Text("Phase- & context-tailored low-pressure texts ready to copy or send.", style = MaterialTheme.typography.bodySmall)
+            KalaSheetHeader(
+                title = "Gentle Check-In Messages",
+                subtitle = "Phase- & context-tailored low-pressure texts ready to copy or send.",
+                onDismiss = onDismiss
+            )
 
             messages.forEach { (tone, msg) ->
                 Column(
@@ -956,8 +959,8 @@ fun CheckInMessagesSheet(
 fun AiSetupWizardSheet(
     dashboard: KalaDashboardSnapshot,
     testResult: String?,
-    onTestConnection: (AiProvider, String, String) -> Unit,
-    onSave: (Boolean, AiProvider, String, String, String) -> Unit,
+    onTestConnection: (AiProvider, String, String, String) -> Unit,
+    onSave: (Boolean, AiProvider, String, String, String, String, String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -967,8 +970,11 @@ fun AiSetupWizardSheet(
     var enabled by remember { mutableStateOf(s.cloudAiEnabled) }
     var provider by remember { mutableStateOf(s.aiProvider) }
     var geminiKey by remember { mutableStateOf(s.geminiApiKey) }
+    var openAiKey by remember { mutableStateOf(s.openAiApiKey) }
     var openRouterKey by remember { mutableStateOf(s.openRouterApiKey) }
     var modelId by remember { mutableStateOf(s.aiModelId) }
+    var customModelMode by remember { mutableStateOf(s.aiModelId !in s.aiProvider.presetModels) }
+    var customBaseUrl by remember { mutableStateOf(s.customAiBaseUrl) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -981,12 +987,12 @@ fun AiSetupWizardSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("3-Step Cloud AI Setup (BYOK)", style = MaterialTheme.typography.headlineSmall)
-            Text(
-                "Powers full Gemini conversations, AI daily facts/tips, and automatic context analysis. Falls back silently if offline.",
-                style = MaterialTheme.typography.bodySmall
+            KalaSheetHeader(
+                title = "AI Backend Setup (BYOK)",
+                subtitle = "Connect Gemini, ChatGPT (OpenAI), or OpenRouter for full-app AI control & open-ended chat.",
+                onDismiss = onDismiss
             )
 
             Row(
@@ -998,57 +1004,94 @@ fun AiSetupWizardSheet(
                 Switch(checked = enabled, onCheckedChange = { enabled = it })
             }
 
-            Text("Step 1 — Get a Free API Key", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                AiProvider.entries.forEach { p ->
-                    FilterChip(
-                        selected = provider == p,
-                        onClick = {
-                            provider = p
-                            modelId = p.defaultModel
-                        },
-                        label = { Text(if (p == AiProvider.GEMINI) "Gemini (Free Tier)" else "OpenRouter") }
-                    )
+            // Provider Dropdown
+            KalaDropdownField(
+                label = "Step 1 — Choose AI Provider",
+                selectedLabel = provider.displayName,
+                options = AiProvider.entries.map { it to it.displayName },
+                isSelected = { it == provider },
+                onSelect = { p ->
+                    provider = p
+                    modelId = p.defaultModel
+                    customModelMode = false
                 }
-            }
+            )
+
             OutlinedButton(
                 onClick = {
-                    val url = if (provider == AiProvider.GEMINI) "https://aistudio.google.com/apikey" else "https://openrouter.ai/keys"
+                    val url = when (provider) {
+                        AiProvider.GEMINI -> "https://aistudio.google.com/apikey"
+                        AiProvider.OPENAI -> "https://platform.openai.com/api-keys"
+                        AiProvider.OPENROUTER -> "https://openrouter.ai/keys"
+                    }
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
                 },
                 shape = RoundedCornerShape(12.dp)
             ) {
-                Text(
-                    if (provider == AiProvider.GEMINI) "Open Google AI Studio to Get Free Key" else "Open OpenRouter Keys",
-                    color = KalaColors.RoseGold
+                val btnText = when (provider) {
+                    AiProvider.GEMINI -> "Get Free Gemini Key (Google AI Studio)"
+                    AiProvider.OPENAI -> "Get ChatGPT / OpenAI API Key"
+                    AiProvider.OPENROUTER -> "Get OpenRouter API Key"
+                }
+                Text(btnText, color = KalaColors.RoseGold)
+            }
+
+            // API Key Input
+            val activeKey = when (provider) {
+                AiProvider.GEMINI -> geminiKey
+                AiProvider.OPENAI -> openAiKey
+                AiProvider.OPENROUTER -> openRouterKey
+            }
+            KalaTextField(
+                value = activeKey,
+                onValueChange = { v ->
+                    when (provider) {
+                        AiProvider.GEMINI -> geminiKey = v
+                        AiProvider.OPENAI -> openAiKey = v
+                        AiProvider.OPENROUTER -> openRouterKey = v
+                    }
+                    if (v.isNotBlank()) enabled = true
+                },
+                label = "Step 2 — ${provider.displayName} API Key",
+                visualTransformation = PasswordVisualTransformation()
+            )
+
+            // Model Preset Dropdown + Custom Model option
+            KalaDropdownField(
+                label = "Model Selection",
+                selectedLabel = if (customModelMode) "Custom: $modelId" else modelId,
+                options = provider.presetModels.map { it to it },
+                isSelected = { !customModelMode && it == modelId },
+                onSelect = {
+                    customModelMode = false
+                    modelId = it
+                },
+                customOptionLabel = "Custom Model ID...",
+                isCustomSelected = customModelMode,
+                onSelectCustom = { customModelMode = true }
+            )
+
+            if (customModelMode) {
+                KalaTextField(
+                    value = modelId,
+                    onValueChange = { modelId = it },
+                    label = "Custom Model ID"
                 )
             }
 
-            Text("Step 2 — Paste Key & Editable Model ID", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-            val activeKey = if (provider == AiProvider.GEMINI) geminiKey else openRouterKey
-            OutlinedTextField(
-                value = activeKey,
-                onValueChange = { v ->
-                    if (provider == AiProvider.GEMINI) geminiKey = v else openRouterKey = v
-                    if (v.isNotBlank()) enabled = true
-                },
-                label = { Text("${provider.displayName} API Key") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = modelId,
-                onValueChange = { modelId = it },
-                label = { Text("Editable Model ID") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (provider != AiProvider.GEMINI) {
+                KalaTextField(
+                    value = customBaseUrl,
+                    onValueChange = { customBaseUrl = it },
+                    label = "Custom Base URL (optional OpenAI-compatible endpoint)",
+                    placeholder = "Leave blank for official ${provider.displayName}"
+                )
+            }
 
-            Text("Step 3 — Test & Save", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
+            // Step 3 — Test Connection
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedButton(
-                    onClick = { onTestConnection(provider, activeKey, modelId) },
+                    onClick = { onTestConnection(provider, activeKey, modelId, customBaseUrl) },
                     shape = RoundedCornerShape(12.dp)
                 ) {
                     Text("Test Connection", color = KalaColors.PhaseOvulatory)
@@ -1064,7 +1107,7 @@ fun AiSetupWizardSheet(
             }
 
             Button(
-                onClick = { onSave(enabled, provider, geminiKey, openRouterKey, modelId) },
+                onClick = { onSave(enabled, provider, geminiKey, openAiKey, openRouterKey, modelId, customBaseUrl) },
                 colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
                 shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -1140,7 +1183,7 @@ fun LockGateScreen(
             Text("Kalā is Locked", style = MaterialTheme.typography.headlineSmall)
 
             if (hasPin) {
-                OutlinedTextField(
+                KalaTextField(
                     value = pin,
                     onValueChange = {
                         if (it.length <= 4 && it.all(Char::isDigit)) {
@@ -1148,10 +1191,9 @@ fun LockGateScreen(
                             errorMsg = null
                         }
                     },
-                    label = { Text("Enter 4-digit PIN") },
+                    label = "Enter 4-digit PIN",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true
+                    visualTransformation = PasswordVisualTransformation()
                 )
                 errorMsg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = KalaColors.PhaseMenstrual) }
                 Button(

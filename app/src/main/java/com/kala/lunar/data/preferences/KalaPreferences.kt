@@ -37,8 +37,10 @@ data class KalaSettings(
     val cloudAiEnabled: Boolean = false,
     val aiProvider: AiProvider = AiProvider.GEMINI,
     val geminiApiKey: String = "",
+    val openAiApiKey: String = "",
     val openRouterApiKey: String = "",
     val aiModelId: String = AiProvider.GEMINI.defaultModel,
+    val customAiBaseUrl: String = "",
     val activeIconStyle: AppIconStyle = AppIconStyle.KALA,
     val notificationsEnabled: Boolean = true,
     val ultraDiscreetNotifications: Boolean = true,
@@ -67,8 +69,10 @@ class KalaPreferences @Inject constructor(
         val CLOUD_AI_ENABLED = booleanPreferencesKey("cloud_ai_enabled")
         val AI_PROVIDER = stringPreferencesKey("ai_provider")
         val GEMINI_API_KEY = stringPreferencesKey("gemini_api_key")
+        val OPENAI_API_KEY = stringPreferencesKey("openai_api_key")
         val OPENROUTER_API_KEY = stringPreferencesKey("openrouter_api_key")
         val AI_MODEL_ID = stringPreferencesKey("ai_model_id")
+        val CUSTOM_AI_BASE_URL = stringPreferencesKey("custom_ai_base_url")
         val ACTIVE_ICON_STYLE = stringPreferencesKey("active_alias")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ULTRA_DISCREET_NOTIF = booleanPreferencesKey("ultra_discreet_notif")
@@ -102,8 +106,10 @@ class KalaPreferences @Inject constructor(
             cloudAiEnabled = p[Keys.CLOUD_AI_ENABLED] ?: false,
             aiProvider = provider,
             geminiApiKey = p[Keys.GEMINI_API_KEY] ?: "",
+            openAiApiKey = p[Keys.OPENAI_API_KEY] ?: "",
             openRouterApiKey = p[Keys.OPENROUTER_API_KEY] ?: "",
             aiModelId = p[Keys.AI_MODEL_ID] ?: provider.defaultModel,
+            customAiBaseUrl = p[Keys.CUSTOM_AI_BASE_URL] ?: "",
             activeIconStyle = iconStyle,
             notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
             ultraDiscreetNotifications = p[Keys.ULTRA_DISCREET_NOTIF] ?: true,
@@ -127,15 +133,19 @@ class KalaPreferences @Inject constructor(
         enabled: Boolean,
         provider: AiProvider,
         geminiKey: String,
+        openAiKey: String,
         openRouterKey: String,
-        modelId: String
+        modelId: String,
+        customBaseUrl: String = ""
     ) {
         context.kalaDataStore.edit { p ->
             p[Keys.CLOUD_AI_ENABLED] = enabled
             p[Keys.AI_PROVIDER] = provider.name
             p[Keys.GEMINI_API_KEY] = geminiKey.trim()
+            p[Keys.OPENAI_API_KEY] = openAiKey.trim()
             p[Keys.OPENROUTER_API_KEY] = openRouterKey.trim()
             p[Keys.AI_MODEL_ID] = modelId.trim().ifBlank { provider.defaultModel }
+            p[Keys.CUSTOM_AI_BASE_URL] = customBaseUrl.trim()
         }
     }
 
