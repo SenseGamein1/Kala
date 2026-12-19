@@ -18,6 +18,7 @@ import com.kala.lunar.data.local.entity.DailyLogEntity
 import com.kala.lunar.data.notification.DiscretionManager
 import com.kala.lunar.data.notification.StealthNotificationWorker
 import com.kala.lunar.data.preferences.AppIconStyle
+import com.kala.lunar.data.preferences.AppThemeMode
 import com.kala.lunar.data.preferences.KalaPreferences
 import com.kala.lunar.data.preferences.KalaSettings
 import com.kala.lunar.domain.ai.CareKnowledgeEngine
@@ -31,6 +32,7 @@ import com.kala.lunar.domain.cycle.HormoneCurveEngine
 import com.kala.lunar.domain.cycle.RedFlagSentinel
 import com.kala.lunar.domain.model.AiAssistantResponse
 import com.kala.lunar.domain.model.AiChatTurn
+import com.kala.lunar.domain.model.AiConnectionTestResult
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ChandraKalaInsight
@@ -45,8 +47,10 @@ import com.kala.lunar.domain.model.FlowIntensity
 import com.kala.lunar.domain.model.HormonePoint
 import com.kala.lunar.domain.model.KalaBackupPayload
 import com.kala.lunar.domain.model.LunarSnapshot
+import com.kala.lunar.domain.model.PhaseSymptomPattern
 import com.kala.lunar.domain.model.ProposedActionType
 import com.kala.lunar.domain.model.RedFlagAlert
+import com.kala.lunar.domain.model.ShareSummaryAnalysis
 import com.kala.lunar.domain.model.ThoughtfulAction
 import com.kala.lunar.widget.LunarGlanceWidget
 import dagger.hilt.android.qualifiers.ApplicationContext
@@ -89,9 +93,13 @@ data class KalaDashboardSnapshot(
     val thoughtfulActions: List<ThoughtfulAction>,
     val redFlags: List<RedFlagAlert>,
     val variability: CycleVariabilitySummary,
+    val phasePatterns: List<PhaseSymptomPattern>,
+    val hydrationGoalCups: Int,
+    val hydrationGoalMl: Int,
     val hormoneCurve: List<HormonePoint>,
     val calendarMonths: List<CalendarMonthData>,
     val dailyWisdom: DailyWisdomBundle,
+    val shareAnalysis: ShareSummaryAnalysis,
     val settings: KalaSettings
 )
 
@@ -135,6 +143,9 @@ class KalaRepository @Inject constructor(
         val actions = CareKnowledgeEngine.buildThoughtfulActions(prediction, todayLog, profile, lunar)
         val alerts = RedFlagSentinel.evaluate(cycles, logs, prediction, today)
         val variability = AdaptiveCyclePredictor.summarizeVariability(cycles, logs, profile)
+        val phasePatterns = AdaptiveCyclePredictor.summarizePhasePatterns(cycles, logs, prediction)
+        val hydrationGoalMl = AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg)
+        val hydrationGoalCups = AdaptiveCyclePredictor.recommendedHydrationCups(profile.weightKg)
         val hormoneCurve = HormoneCurveEngine.generateCurve(
             cycleLength = prediction.expectedCycleLength,
             bleedLength = prediction.expectedBleedLength
@@ -151,6 +162,11 @@ class KalaRepository @Inject constructor(
         val dailyWisdom = settings.cachedWisdom?.takeIf { it.generatedEpochDay == today }
             ?: CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, today)
 
+        val localShare = CareKnowledgeEngine.buildLocalShareAnalysis(cycles, variability, prediction, profile, today)
+        val shareAnalysis = settings.cachedShareAnalysis?.takeIf { it.isAiGenerated && it.cycleRows.size == localShare.cycleRows.size }
+            ?.copy(cycleRows = localShare.cycleRows, dateRangeSubtitle = localShare.dateRangeSubtitle)
+            ?: localShare
+
         KalaDashboardSnapshot(
             todayEpochDay = today,
             profile = profile,
@@ -164,9 +180,13 @@ class KalaRepository @Inject constructor(
             thoughtfulActions = actions,
             redFlags = alerts,
             variability = variability,
+            phasePatterns = phasePatterns,
+            hydrationGoalCups = hydrationGoalCups,
+            hydrationGoalMl = hydrationGoalMl,
             hormoneCurve = hormoneCurve,
             calendarMonths = calendarMonths,
             dailyWisdom = dailyWisdom,
+            shareAnalysis = shareAnalysis,
             settings = settings
         )
     }.flowOn(Dispatchers.Default)
@@ -259,6 +279,18 @@ class KalaRepository @Inject constructor(
 
     suspend fun saveProfile(profile: ContextProfile) {
         profileDao.upsert(ContextProfileEntity.fromDomain(profile))
+        onDataMutated()
+    }
+
+    suspend fun getDailyLogOnce(epochDay: Long): DailyLogRecord? =
+        dailyLogDao.getByDay(epochDay)?.toDomain()
+
+    suspend fun restoreDailyLogSnapshot(epochDay: Long, previous: DailyLogRecord?) {
+        if (previous == null) {
+            dailyLogDao.deleteByDay(epochDay)
+        } else {
+            dailyLogDao.upsert(DailyLogEntity.fromDomain(previous))
+        }
         onDataMutated()
     }
 
@@ -483,7 +515,7 @@ class KalaRepository @Inject constructor(
                 }
                 return
             }
-            ProposedActionType.OPEN_SCREEN, ProposedActionType.ADVICE_ONLY -> return
+            ProposedActionType.OPEN_SCREEN, ProposedActionType.SET_HOME_DATE, ProposedActionType.ADVICE_ONLY -> return
             else -> Unit
         }
 
@@ -521,13 +553,42 @@ class KalaRepository @Inject constructor(
         saveDailyLog(updated)
     }
 
+    suspend fun fetchAvailableModels(
+        provider: AiProvider,
+        key: String,
+        customBaseUrl: String = ""
+    ): Result<List<String>> = cloudAiClient.fetchAvailableModels(provider, key, customBaseUrl)
+
     suspend fun testCloudAiConnection(
         provider: AiProvider,
         key: String,
         modelId: String,
         customBaseUrl: String = ""
-    ): Result<String> {
+    ): Result<AiConnectionTestResult> {
         return cloudAiClient.testConnection(provider, key, modelId, customBaseUrl)
+    }
+
+    suspend fun generateAndCacheShareAnalysis(snapshot: KalaDashboardSnapshot): ShareSummaryAnalysis {
+        val s = snapshot.settings
+        val apiKey = when (s.aiProvider) {
+            AiProvider.GEMINI -> s.geminiApiKey
+            AiProvider.OPENAI -> s.openAiApiKey
+            AiProvider.OPENROUTER -> s.openRouterApiKey
+        }
+        val analysis = hybridAi.generateShareAnalysis(
+            cycles = snapshot.cycles,
+            variability = snapshot.variability,
+            prediction = snapshot.prediction,
+            profile = snapshot.profile,
+            todayEpochDay = snapshot.todayEpochDay,
+            cloudEnabled = s.cloudAiEnabled,
+            provider = s.aiProvider,
+            apiKey = apiKey,
+            modelId = s.aiModelId,
+            customBaseUrl = s.customAiBaseUrl
+        )
+        preferences.saveCachedShareAnalysis(analysis)
+        return analysis
     }
 
     suspend fun updateAiSettings(
@@ -545,6 +606,14 @@ class KalaRepository @Inject constructor(
     suspend fun switchAppIconStyle(style: AppIconStyle) {
         preferences.setActiveIconStyle(style)
         discretionManager.switchLauncherIcon(style)
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        preferences.setThemeMode(mode)
+    }
+
+    suspend fun setAutoLodgeAiLogs(enabled: Boolean) {
+        preferences.setAutoLodgeAiLogs(enabled)
     }
 
     suspend fun updateNotificationSettings(enabled: Boolean, ultraDiscreet: Boolean, customText: String) {

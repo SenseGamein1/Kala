@@ -5,10 +5,10 @@
 <h3>A serene, privacy-first lunar rhythm, cycle & care companion for Android</h3>
 
 <p>
+  <img src="https://img.shields.io/badge/Version-2.0.0-E9B2A8?style=for-the-badge" alt="v2.0.0" />
   <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.0" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/Min%20SDK-26%20(Android%208.0%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Min SDK 26" />
-  <img src="https://img.shields.io/badge/Offline--First-60%20FPS-E9B2A8?style=for-the-badge" alt="Offline First 60fps" />
   <img src="https://img.shields.io/badge/License-MIT-A99EC4?style=for-the-badge" alt="MIT License" />
 </p>
 
@@ -65,27 +65,24 @@
 
 ## Key Features
 
-### Adaptive Cycle & Wellness Intelligence
-- **Smart EMA + IQR Predictor:** Uses weighted exponential moving averages and Interquartile Range variance to show *Earlier*, *Most Likely*, and *Stress-Extended* windows, while filtering out unlogged >50-day gaps unless marked as an intentional skipped cycle.
+### Adaptive Cycle & Evidence-Based Wellness Intelligence
+- **FIGO / ACOG Age-Stratified Predictor:** Uses weighted EMA + IQR variance with age-aware normal reference intervals (`13–17`: 21–45d, `18–25`: 21–38d, `26+`: 21–35d), weight-calibrated hydration targets (~33 mL/kg), and automatic unlogged-gap estimation (e.g., *Oct unlogged*).
+- **Non-Negotiable Guided Onboarding:** Launches directly into AI integration setup first, followed by mandatory baseline details (exact age, weight, cycle/bleed length, last Day 1) and lifestyle context analysis so every insight is calibrated from Day 1.
 - **Pre-Bleed Cramps vs. Day 1 Separation:** 1-tap classification ensures pre-bleed cramping or spotting never shifts Day 1 predictions prematurely.
-- **Rich One-Tap Logger:** Flow intensity, coin-scaled clot tracker (`< ₹5`, `₹5–₹10`, `> ₹10`), cramp intensity & location, mood tags, energy, stress, sleep, hydration, and notes.
+- **Rich One-Tap Logger & Phase Patterns:** Flow intensity, coin-scaled clot tracker (`< ₹5`, `₹5–₹10`, `> ₹10`), cramps, moods, energy, stress, sleep, hydration adherence vs. weight goal, and phase-by-phase symptom summaries.
 - **Quiet Medical Red-Flag Sentinel & Doctor Brief:** Calmly highlights clinical thresholds and compiles an objective 6-cycle **Doctor Visit Brief** in one tap.
 
-### Companion Mode, Full-App AI Dock & Daily Wisdom
-- **Natural-Language AI Dock & Multi-Turn Chat:** Type *"Cramps yesterday, bleeding started tonight"*, *"Push prediction +3 days due to exam stress"*, or *"She's 20 preparing for NEET, loves ginger tea"* to log symptoms, calibrate predictions, update the Context Profile, or open screens in 1 tap.
-- **Daily AI Tips & Life-Cycle Facts:** Dedicated section generating phase-tuned wellness tips, science-backed cycle physiology facts, and life-rhythm insights, plus a 1-tap **Gentle Check-In Messages** composer.
-- **In-Person & Long-Distance Playbooks:** Daily *"How She's Likely Feeling"* and *"Thoughtful Things to Do Today"* cards tailored to exact age, proximity, lifestyle stressors, and personal comfort preferences.
-- **100% Offline Engine + Optional BYOK Cloud AI:** Works completely offline via deterministic local parsing; optionally connect a free **Google AI Studio (Gemini)** or **OpenRouter** key with automatic silent fallback.
+### Unified Time-Travel Hormone Slider, Smart AI Dock & Daily Wisdom
+- **Past ↔ Today ↔ Future Hormone Timeline on Home:** Scrub a silky hairline slider (`-60d` past actuals to `+60d` future projections) synced directly with smooth Estrogen, Progesterone, and LH Bezier curves—updating the Hero Orb, feeling forecast, Do/Avoid cheat-sheet, and thoughtful actions live.
+- **Auto-Lodging AI Command Dock (with 1-Tap Undo):** Report daily events (*"Slept 7.5 hours and drank 6 cups of water"*, *"Cramps yesterday, bleeding started tonight"*), ask open-ended science questions, jump Home dates, or open screens in one bar.
+- **Live BYOK Cloud AI (Interactions API + Dynamic Model Discovery):** Defaults to **Gemini 3.5 Flash-Lite** (stateless `store: false` Interactions API with automatic `generateContent` and HTTP 404 model-upgrade fallback) and **OpenAI GPT-6 Luna** / **OpenRouter**, plus a **Fetch Live Models** button and seamless offline local fallback.
+- **Daily AI Tips & Science Facts:** Phase-tuned wellness tips, endocrine physiology facts, life-rhythm insights, and a 1-tap **Gentle Check-In Messages** composer.
 
-### Pure Astronomical *Tithi*, *Chandra Kalā* & Visualizations
-- **Jean Meeus Solar-Lunar Math:** Computes illumination %, *Paksha* (*Shukla* / *Krishna*), and *Tithi* (1–15) locally for your selected city with zero GPS permissions required.
-- **Chandra Kalā Focus Map & Ayurvedic *Ritu-Charya*:** Minimalist starlight silhouette highlighting daily ascending/descending lunar rhythm zones alongside warm nourishment & gentle mobility guidance (toggleable visibility).
-- **Scrubbable Hormone Spline:** Drag across smooth Catmull-Rom Bezier curves for Estrogen, Progesterone, and LH surge with haptic day-by-day feedback.
-
-### Discretion, Privacy & Lossless Dual-Format Backup
-- **Human-Readable + Machine-Restorable Markdown (`Kala_Cycle_Journal.md`):** Single-file backup combining a readable Markdown table journal with a SHA-256 checksummed JSON restore block—syncs via minimal `drive.file` Google Drive scope or offline via Storage Access Framework.
-- **App Appearance & Privacy Suite:** Customizable home-screen launcher icons (*Kalā*, *Tithi*, *Almanac*, *SkyNotes*), poetic notifications, Biometric/4-digit PIN lock, `FLAG_SECURE` screenshot blocking, and a zero-sensitive-text Jetpack Glance home-screen widget.
-- **Shareable Summary Studio:** Export customizable **9:16 mobile PNG** cards or **A4 PDF** briefs in *Cosmic Night* or *Warm Pastel* themes.
+### Themes, Pure Astronomical *Tithi* & Editorial Share Studio
+- **Dual App Themes:** Switch seamlessly between **Cosmic Velvet** (midnight obsidian & stardust) and **Warm Pearl** (soft dawn pastel editorial).
+- **Jean Meeus Solar-Lunar Math & *Chandra Kalā*:** Computes illumination %, *Paksha*, and *Tithi* (1–15) locally with zero GPS permissions, paired with a toggleable classical focus map and Ayurvedic *Ritu-Charya* notes.
+- **AI Editorial Share Summary Studio:** Live WYSIWYG preview generating crisp **1080×1920 9:16 PNG** cards and **A4 PDF** briefs in **Soft Pastel Dawn** (pill-badged Cycle-by-Cycle history, sage-mist *Why It Is Normal*, illustrated *What Helps at Home*) or **Cosmic Velvet** themes—with an **Analyze & Polish with AI** button.
+- **Lossless Dual-Format Backup & Privacy Suite:** Single-file `Kala_Cycle_Journal.md` (human-readable Markdown tables + SHA-256 checksummed JSON restore block), `drive.file` Google Drive auto-sync, offline `.md` export/import, customizable home icons (*Kalā*, *Tithi*, *Almanac*, *SkyNotes*), poetic notifications, Biometric/PIN lock, `FLAG_SECURE`, and a discreet Glance widget.
 
 ---
 

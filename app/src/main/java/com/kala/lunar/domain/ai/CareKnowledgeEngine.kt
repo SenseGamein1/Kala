@@ -1,15 +1,21 @@
 package com.kala.lunar.domain.ai
 
+import com.kala.lunar.domain.cycle.AdaptiveCyclePredictor
+import com.kala.lunar.domain.cycle.HormoneCurveEngine
 import com.kala.lunar.domain.model.AppMode
 import com.kala.lunar.domain.model.CompanionDistance
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CyclePhase
 import com.kala.lunar.domain.model.CyclePrediction
+import com.kala.lunar.domain.model.CycleRecord
+import com.kala.lunar.domain.model.CycleVariabilitySummary
 import com.kala.lunar.domain.model.DailyLogRecord
 import com.kala.lunar.domain.model.DailyWisdomBundle
 import com.kala.lunar.domain.model.FeelingForecast
 import com.kala.lunar.domain.model.LunarSnapshot
+import com.kala.lunar.domain.model.ShareSummaryAnalysis
 import com.kala.lunar.domain.model.ThoughtfulAction
+import com.kala.lunar.domain.model.TimelineDayForecast
 import kotlin.math.abs
 
 object CareKnowledgeEngine {
@@ -418,5 +424,160 @@ object CareKnowledgeEngine {
             CyclePhase.LUTEAL -> "Grounding inward phase — buffer stress and keep evening routine calm."
         }
         return "Est. Cycle Day $cycleDay (${phase.title}) • ${lunar.tithiName}. $cue"
+    }
+
+    fun buildDoAvoidLists(
+        phase: CyclePhase,
+        profile: ContextProfile,
+        dayLog: DailyLogRecord?
+    ): Pair<List<String>, List<String>> {
+        val comfort = profile.comfortFoodsAndDrinks.split(",").firstOrNull()?.trim().orEmpty().ifEmpty { "warm ginger tea" }
+        val habit = profile.calmingHabits.split(",").firstOrNull()?.trim().orEmpty().ifEmpty { "warm compress" }
+        val avoidCustom = profile.thingsToAvoid.split(",").firstOrNull()?.trim().orEmpty().ifEmpty { "rushed debates" }
+
+        val dos = when (phase) {
+            CyclePhase.MENSTRUAL -> listOf("Bring $comfort", "Offer $habit", "Short warm check-ins")
+            CyclePhase.FOLLICULAR -> listOf("Celebrate focus wins", "20-min evening walk", "Light protein-rich snacks")
+            CyclePhase.OVULATORY -> listOf("Voice sincere praise", "Active date or shared meal", "Cooling hydration")
+            CyclePhase.LUTEAL -> listOf("Steady warm snacks", "Zero-pressure listening", "Protect early sleep")
+        }.toMutableList()
+        if (dayLog != null && dayLog.crampIntensity >= 5) {
+            dos[0] = "Priority heat & rest (${dayLog.crampIntensity}/10 cramps)"
+        }
+
+        val avoids = when (phase) {
+            CyclePhase.MENSTRUAL -> listOf("Cold iced drinks", "High-stakes debates", avoidCustom)
+            CyclePhase.FOLLICULAR -> listOf("Interrupting deep study", "Skipping meals", "Late caffeine")
+            CyclePhase.OVULATORY -> listOf("Ignoring hydration", "Overbooking nights", avoidCustom)
+            CyclePhase.LUTEAL -> listOf("Quizzing or pressure", "Skipping warm dinner", avoidCustom)
+        }
+        return dos to avoids
+    }
+
+    /**
+     * Unified timeline builder powering Home's Past (-60d) / Today / Future (+60d) hormone slider.
+     */
+    fun buildTimelineForecast(
+        targetEpochDay: Long,
+        todayEpochDay: Long,
+        cycles: List<CycleRecord>,
+        logsByDay: Map<Long, DailyLogRecord>,
+        profile: ContextProfile,
+        prediction: CyclePrediction,
+        lunar: LunarSnapshot
+    ): TimelineDayForecast {
+        val (cycleDay, phase) = AdaptiveCyclePredictor.resolveDayCyclePosition(
+            targetEpochDay = targetEpochDay,
+            cycles = cycles,
+            logsByDay = logsByDay,
+            prediction = prediction
+        )
+        val curve = HormoneCurveEngine.generateCurve(
+            cycleLength = prediction.expectedCycleLength,
+            bleedLength = prediction.expectedBleedLength
+        )
+        val point = curve.getOrElse((cycleDay - 1).coerceIn(0, curve.lastIndex)) { curve.first() }
+        val dayLog = logsByDay[targetEpochDay]
+        val isPast = targetEpochDay < todayEpochDay
+        val isToday = targetEpochDay == todayEpochDay
+        val isFuture = targetEpochDay > todayEpochDay
+
+        val synthPrediction = prediction.copy(
+            currentCycleDay = cycleDay,
+            activePhase = phase,
+            daysUntilNextPeriod = (prediction.expectedCycleLength - cycleDay).coerceAtLeast(0)
+        )
+        val feeling = buildFeelingForecast(synthPrediction, dayLog, profile)
+        val actions = buildThoughtfulActions(synthPrediction, dayLog, profile, lunar)
+        val (dos, avoids) = buildDoAvoidLists(phase, profile, dayLog)
+
+        val cue = when {
+            isPast && dayLog != null ->
+                "Recorded actuals from this day (Energy ${dayLog.energyLevel}/5 • Cramps ${dayLog.crampIntensity}/10 • Sleep ${String.format("%.1f", dayLog.sleepHours)}h)."
+            isPast ->
+                "Past cycle rhythm reconstruction for Day $cycleDay (${phase.shortLabel})."
+            isFuture ->
+                "Projected estimate using ${prediction.expectedCycleLength}d adaptive baseline (${prediction.confidenceLabel})."
+            else ->
+                AdaptiveCyclePredictor.energyAvailabilityNote(profile)
+        }
+
+        return TimelineDayForecast(
+            epochDay = targetEpochDay,
+            cycleDay = cycleDay,
+            phase = phase,
+            isPast = isPast,
+            isToday = isToday,
+            isFuture = isFuture,
+            actualLog = dayLog,
+            hormonePoint = point,
+            lunar = lunar,
+            feeling = feeling,
+            actions = actions,
+            doItems = dos,
+            avoidItems = avoids,
+            contextCue = cue
+        )
+    }
+
+    /**
+     * Builds the editorial Share Summary card content locally (matches the Soft Pastel Dawn editorial aesthetic).
+     * When Cloud AI is enabled, users can upgrade/polish this with live Gemini/OpenAI reasoning.
+     */
+    fun buildLocalShareAnalysis(
+        cycles: List<CycleRecord>,
+        variability: CycleVariabilitySummary,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        todayEpochDay: Long
+    ): ShareSummaryAnalysis {
+        val rows = AdaptiveCyclePredictor.buildCycleSummaryRows(cycles, prediction, todayEpochDay)
+        val subtitle = AdaptiveCyclePredictor.formatDateRangeSubtitle(cycles, todayEpochDay)
+        val range = AdaptiveCyclePredictor.clinicalNormalRangeForAge(profile.exactAge)
+        val lowerCtx = "${profile.lifestyleNotes} ${profile.rawContextStory}".lowercase()
+        val hasStudyOrExam = listOf("neet", "jee", "upsc", "exam", "prep", "study", "class 11", "class 12").any { lowerCtx.contains(it) }
+        val hydrationCups = AdaptiveCyclePredictor.recommendedHydrationCups(profile.weightKg)
+        val hydrationMl = AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg)
+        val litStr = String.format("%.1f L", hydrationMl / 1000f)
+
+        val minLen = variability.completedCycleLengths.minOfOrNull { it.second } ?: profile.baselineCycleLength
+        val maxLen = variability.completedCycleLengths.maxOfOrNull { it.second } ?: profile.baselineCycleLength
+        val whyBullets = mutableListOf<String>()
+        if (maxLen > minLen) {
+            whyBullets += "Shifted from ${profile.baselineCycleLength} days to ~$minLen–${maxLen} days across recent logs"
+        } else {
+            whyBullets += "Consistent rhythm around ${variability.averageLength} days with ~${variability.averageBleedDays}-day flow"
+        }
+        whyBullets += if (variability.averageLength in range) {
+            "Within the normal ${range.first}–${range.last} day range for age ${profile.exactAge}"
+        } else {
+            "Reference range for age ${profile.exactAge} is ${range.first}–${range.last} days (worth gentle review)"
+        }
+        if (hasStudyOrExam || profile.lengthensUnderStress) {
+            whyBullets += if (hasStudyOrExam) {
+                "Exam stress raises cortisol & delays ovulation slightly (follicular stretch)"
+            } else {
+                "High stress or late sleep temporarily delays ovulation by 2–7 days"
+            }
+        }
+
+        val helpBullets = listOf(
+            "20–30 min walk or light yoga + 10 min gentle stretch",
+            "15 min morning sunlight & ~${hydrationCups} cups ($litStr) water",
+            "Consistent 7–8 hours of sleep nightly to steady hormones",
+            "Log Day 1 cleanly; check in only if cycles stay past ${range.last}–40d"
+        )
+
+        return ShareSummaryAnalysis(
+            title = "Cycle Summary",
+            dateRangeSubtitle = subtitle,
+            cycleRows = rows,
+            whyNormalTitle = "Why It Is Normal",
+            whyNormalBullets = whyBullets,
+            homeHelpTitle = "What Helps at Home",
+            homeHelpBullets = helpBullets,
+            sourceLabel = "Local Clinical Analyzer",
+            isAiGenerated = false
+        )
     }
 }

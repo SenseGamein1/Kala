@@ -1,7 +1,9 @@
 package com.kala.lunar.domain.ai
 
+import com.kala.lunar.domain.cycle.AdaptiveCyclePredictor
 import com.kala.lunar.domain.model.AiAssistantResponse
 import com.kala.lunar.domain.model.AiChatTurn
+import com.kala.lunar.domain.model.AiConnectionTestResult
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ClotSize
@@ -9,16 +11,19 @@ import com.kala.lunar.domain.model.CompanionDistance
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
+import com.kala.lunar.domain.model.CycleVariabilitySummary
 import com.kala.lunar.domain.model.DailyLogRecord
 import com.kala.lunar.domain.model.DailyWisdomBundle
 import com.kala.lunar.domain.model.FlowIntensity
 import com.kala.lunar.domain.model.LunarSnapshot
 import com.kala.lunar.domain.model.ProposedActionType
+import com.kala.lunar.domain.model.ShareSummaryAnalysis
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -55,6 +60,8 @@ private data class CloudActionItem(
     val markCycleSkipped: Boolean = false,
     val targetScreen: String? = null,
     val profileExactAge: Int? = null,
+    val profileWeightKg: Float? = null,
+    val profileHeightCm: Int? = null,
     val profileDistance: String? = null,
     val profileLengthensUnderStress: Boolean? = null,
     val profileLifestyleNotes: String? = null,
@@ -63,14 +70,14 @@ private data class CloudActionItem(
     val profileThingsToAvoid: String? = null,
     val profileAffectionStyle: String? = null,
     val profileAiSummary: String? = null,
+    val autoLodge: Boolean = false,
     val summaryLabel: String = ""
 )
 
 @Serializable
 private data class CloudStructuredEnvelope(
-    val replyText: String,
+    val replyText: String = "",
     val actions: List<CloudActionItem> = emptyList(),
-    // Backward-compatible top-level fallback fields
     val hasAction: Boolean = false,
     val actionType: String = "ADVICE_ONLY",
     val dayOffsetFromToday: Int = 0,
@@ -91,6 +98,8 @@ private data class CloudStructuredEnvelope(
     val markCycleSkipped: Boolean = false,
     val targetScreen: String? = null,
     val profileExactAge: Int? = null,
+    val profileWeightKg: Float? = null,
+    val profileHeightCm: Int? = null,
     val profileDistance: String? = null,
     val profileLengthensUnderStress: Boolean? = null,
     val profileLifestyleNotes: String? = null,
@@ -115,12 +124,21 @@ private data class CloudWisdomResponse(
     val checkInMsg3: String = ""
 )
 
+@Serializable
+private data class CloudShareAnalysisResponse(
+    val title: String = "Cycle Summary",
+    val whyNormalTitle: String = "Why It Is Normal",
+    val whyNormalBullets: List<String> = emptyList(),
+    val homeHelpTitle: String = "What Helps at Home",
+    val homeHelpBullets: List<String> = emptyList()
+)
+
 @Singleton
 class CloudAiClient @Inject constructor() {
 
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(28, TimeUnit.SECONDS)
+        .readTimeout(32, TimeUnit.SECONDS)
         .build()
 
     private val json = Json {
@@ -130,25 +148,150 @@ class CloudAiClient @Inject constructor() {
 
     private val mediaJson = "application/json; charset=utf-8".toMediaType()
 
+    /**
+     * Parses a recommended replacement Gemini model ID from HTTP 404 deprecation responses.
+     */
+    internal fun extractRecommendedModel(errorBody: String, currentModel: String): String? {
+        val matches = Regex("""models/([a-zA-Z0-9._-]+)""").findAll(errorBody)
+            .map { it.groupValues[1].trimEnd('.', ',', '"', '\'') }
+            .filter { !it.equals(currentModel.removePrefix("models/"), ignoreCase = true) }
+            .toList()
+        return matches.firstOrNull { it.contains("flash-lite", ignoreCase = true) }
+            ?: matches.firstOrNull { it.contains("flash", ignoreCase = true) }
+            ?: matches.firstOrNull()
+    }
+
+    /**
+     * Condenses API error JSON payloads into crisp, readable 1–2 line messages.
+     */
+    internal fun formatCompactError(providerLabel: String, httpCode: Int, rawBody: String): String {
+        val parsedMsg = runCatching {
+            val root = json.parseToJsonElement(rawBody).jsonObject
+            root["error"]?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+                ?: root["message"]?.jsonPrimitive?.contentOrNull
+        }.getOrNull()
+        val msg = (parsedMsg ?: rawBody)
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .take(190)
+        return "$providerLabel HTTP $httpCode: $msg"
+    }
+
+    suspend fun fetchAvailableModels(
+        provider: AiProvider,
+        apiKey: String,
+        customBaseUrl: String = ""
+    ): Result<List<String>> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter your API key first."))
+        val key = apiKey.trim()
+        runCatching {
+            val discovered = when (provider) {
+                AiProvider.GEMINI -> fetchGeminiModels(key)
+                AiProvider.OPENAI -> fetchOpenAiCompatibleModels(
+                    endpoint = buildModelsEndpoint(customBaseUrl, "https://api.openai.com/v1/models"),
+                    apiKey = key
+                )
+                AiProvider.OPENROUTER -> fetchOpenAiCompatibleModels(
+                    endpoint = buildModelsEndpoint(customBaseUrl, "https://openrouter.ai/api/v1/models"),
+                    apiKey = key
+                )
+            }
+            if (discovered.isEmpty()) error("No chat-capable models returned for this key.")
+            discovered
+        }
+    }
+
+    private fun buildModelsEndpoint(customBaseUrl: String, defaultUrl: String): String {
+        if (customBaseUrl.isBlank()) return defaultUrl
+        val base = customBaseUrl.trim().trimEnd('/')
+        return when {
+            base.endsWith("/models") -> base
+            base.endsWith("/chat/completions") -> base.removeSuffix("/chat/completions") + "/models"
+            else -> "$base/models"
+        }
+    }
+
+    private fun fetchGeminiModels(apiKey: String): List<String> {
+        val req = Request.Builder()
+            .url("https://generativelanguage.googleapis.com/v1beta/models?pageSize=100")
+            .header("x-goog-api-key", apiKey)
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error(formatCompactError("Gemini", resp.code, raw))
+            val arr = json.parseToJsonElement(raw).jsonObject["models"]?.jsonArray ?: return emptyList()
+            return arr.mapNotNull { el ->
+                val obj = el.jsonObject
+                val name = obj["name"]?.jsonPrimitive?.contentOrNull?.removePrefix("models/") ?: return@mapNotNull null
+                val methods = obj["supportedGenerationMethods"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+                val usable = (methods.isEmpty() || "generateContent" in methods) &&
+                    name.startsWith("gemini", ignoreCase = true) &&
+                    !name.contains("embedding", ignoreCase = true) &&
+                    !name.contains("imagen", ignoreCase = true) &&
+                    !name.contains("veo", ignoreCase = true) &&
+                    !name.contains("tts", ignoreCase = true) &&
+                    !name.contains("audio", ignoreCase = true)
+                if (usable) name else null
+            }.distinct().sortedWith(
+                compareByDescending<String> { it.contains("3.5-flash-lite", ignoreCase = true) }
+                    .thenByDescending { it.contains("flash-lite", ignoreCase = true) }
+                    .thenByDescending { it.contains("3.5", ignoreCase = true) }
+                    .thenByDescending { it.contains("flash", ignoreCase = true) }
+                    .thenBy { it }
+            ).take(20)
+        }
+    }
+
+    private fun fetchOpenAiCompatibleModels(endpoint: String, apiKey: String): List<String> {
+        val req = Request.Builder()
+            .url(endpoint)
+            .header("Authorization", "Bearer $apiKey")
+            .get()
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error(formatCompactError("API", resp.code, raw))
+            val arr = json.parseToJsonElement(raw).jsonObject["data"]?.jsonArray ?: return emptyList()
+            return arr.mapNotNull { el ->
+                val id = el.jsonObject["id"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                val skip = listOf("whisper", "tts", "dall-e", "embedding", "moderation", "audio", "realtime", "sora").any { id.contains(it, ignoreCase = true) }
+                if (!skip) id else null
+            }.distinct().sortedWith(
+                compareByDescending<String> { it.equals("gpt-6-luna", ignoreCase = true) }
+                    .thenByDescending { it.contains("gpt-6", ignoreCase = true) }
+                    .thenByDescending { it.contains("flash-lite", ignoreCase = true) }
+                    .thenByDescending { it.contains("mini", ignoreCase = true) }
+                    .thenBy { it }
+            ).take(24)
+        }
+    }
+
     suspend fun testConnection(
         provider: AiProvider,
         apiKey: String,
         modelId: String,
         customBaseUrl: String = ""
-    ): Result<String> = withContext(Dispatchers.IO) {
-        if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("API key is empty"))
-        val cleanModel = modelId.ifBlank { provider.defaultModel }
+    ): Result<AiConnectionTestResult> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("API key is empty."))
+        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
         runCatching {
-            val raw = dispatchProvider(
+            val (raw, usedModel) = dispatchProviderWithFallback(
                 provider = provider,
                 apiKey = apiKey.trim(),
                 modelId = cleanModel,
                 customBaseUrl = customBaseUrl,
-                systemPrompt = "Reply with JSON {\"replyText\":\"Connected\"}",
+                systemPrompt = "Reply ONLY with JSON: {\"replyText\":\"Connected\"}",
                 userPrompt = "Ping"
             )
-            if (raw.isBlank()) error("Empty response")
-            "Connected to ${provider.displayName} ($cleanModel)"
+            if (raw.isBlank()) error("Empty response from provider.")
+            val autoSwitched = if (!usedModel.equals(cleanModel, ignoreCase = true)) cleanModel else null
+            val msg = if (autoSwitched != null) {
+                "Connected via $usedModel (auto-upgraded from retired $autoSwitched)"
+            } else {
+                "Connected to ${provider.displayName} • $usedModel"
+            }
+            AiConnectionTestResult(message = msg, resolvedModelId = usedModel, autoSwitchedFrom = autoSwitched)
         }
     }
 
@@ -167,7 +310,9 @@ class CloudAiClient @Inject constructor() {
         lunar: LunarSnapshot
     ): Result<AiAssistantResponse> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext Result.failure(IllegalStateException("No API key configured"))
-        val cleanModel = modelId.ifBlank { provider.defaultModel }
+        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
+        val ageRange = AdaptiveCyclePredictor.clinicalNormalRangeForAge(profile.exactAge)
+        val waterCups = AdaptiveCyclePredictor.recommendedHydrationCups(profile.weightKg)
 
         val recentCycleSummary = cycles.sortedByDescending { it.startEpochDay }.take(6).joinToString("; ") { c ->
             "Start=${LocalDate.ofEpochDay(c.startEpochDay)}" +
@@ -181,15 +326,15 @@ class CloudAiClient @Inject constructor() {
         }
 
         val systemPrompt = """
-            You are Kalā, an industry-grade, deeply empathetic, medically grounded lunar cycle, wellness, and companion AI assistant inside an Android app.
-            You can answer ANY question (cycle science, emotional care, nutrition, exam/NEET stress balance, thoughtful date ideas, future date forecasts, life tips) AND execute 1 or MORE structured in-app actions in a single response!
-            Return ONLY valid JSON matching this schema:
+            You are Kalā, a deeply empathetic, evidence-based (ACOG/FIGO/endocrine physiology) lunar cycle, wellness, and companion AI assistant inside an Android app.
+            You answer ANY question richly (hormones, cycle delay science, emotional bandwidth, exam/work stress, nutrition, future date plans, partner gestures) AND extract/lodge 1 or MORE structured app actions when the user reports events or requests updates!
+            Return ONLY valid JSON:
             {
-              "replyText": "warm, insightful, Gemini/ChatGPT-quality conversational response (clear, helpful, structured)",
+              "replyText": "warm, scientifically grounded, structured response (clear bullet points where useful, never raw JSON)",
               "actions": [
                 {
-                  "actionType": "LOG_DAY_ONE_AND_SYMPTOMS" | "LOG_BLEED_END" | "LOG_PRE_BLEED_CRAMPS" | "LOG_SYMPTOMS_ONLY" | "ADJUST_PREDICTION" | "UPDATE_CONTEXT_PROFILE" | "OPEN_SCREEN" | "ADVICE_ONLY",
-                  "dayOffsetFromToday": 0 or negative integer (e.g. -1 for yesterday),
+                  "actionType": "LOG_DAY_ONE_AND_SYMPTOMS" | "LOG_BLEED_END" | "LOG_PRE_BLEED_CRAMPS" | "LOG_SYMPTOMS_ONLY" | "ADJUST_PREDICTION" | "UPDATE_CONTEXT_PROFILE" | "OPEN_SCREEN" | "SET_HOME_DATE" | "ADVICE_ONLY",
+                  "dayOffsetFromToday": integer (-60..60; e.g. -1 yesterday, 0 today, +5 five days from now for SET_HOME_DATE),
                   "markDayOne": true/false,
                   "markBleedEnd": true/false,
                   "preBleedSpottingOnly": true/false,
@@ -205,8 +350,10 @@ class CloudAiClient @Inject constructor() {
                   "predictionShiftDays": integer or null,
                   "newBaselineLength": integer or null,
                   "markCycleSkipped": true/false,
-                  "targetScreen": "CALENDAR" | "INSIGHTS" | "LUNAR" | "BREATHING" | "SHARE" | "DOCTOR_BRIEF" | "LOGGER" | "PROFILE" | null,
+                  "targetScreen": "CALENDAR" | "INSIGHTS" | "LUNAR" | "BREATHING" | "SHARE" | "DOCTOR_BRIEF" | "LOGGER" | "PROFILE" | "AI_SETUP" | null,
                   "profileExactAge": integer or null,
+                  "profileWeightKg": float or null,
+                  "profileHeightCm": integer or null,
                   "profileDistance": "IN_PERSON" | "LONG_DISTANCE" | null,
                   "profileLengthensUnderStress": true/false or null,
                   "profileLifestyleNotes": string or null,
@@ -215,29 +362,34 @@ class CloudAiClient @Inject constructor() {
                   "profileThingsToAvoid": string or null,
                   "profileAffectionStyle": string or null,
                   "profileAiSummary": string or null,
+                  "autoLodge": true if unambiguous daily symptom/water/sleep log, false for Day 1/delete/profile/prediction changes,
                   "summaryLabel": "concise 1-line summary of this action"
                 }
               ]
             }
             Live Context:
-            - Mode: ${profile.mode.label} | Distance: ${profile.distance.label} | Exact Age: ${profile.exactAge}
+            - Mode: ${profile.mode.label} | Distance: ${profile.distance.label} | Age: ${profile.exactAge} (FIGO range ${ageRange.first}–${ageRange.last}d)
+            - Body & Hydration: ${profile.weightKg.toInt()} kg, ${profile.heightCm} cm | Daily goal: $waterCups cups (~${String.format("%.1f L", AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg) / 1000f)})
             - Today: ${LocalDate.ofEpochDay(todayEpochDay)} | Cycle Day ${prediction.currentCycleDay} (${prediction.activePhase.title})
             - Next Window: ${LocalDate.ofEpochDay(prediction.predictedNextStartEpochDay)} (${prediction.daysUntilNextPeriod}d), Earlier=${LocalDate.ofEpochDay(prediction.earlierBaselineEpochDay)}, StressExt=${LocalDate.ofEpochDay(prediction.stressExtendedEpochDay)}
             - Baseline: ${prediction.expectedCycleLength}d (Bleed ${prediction.expectedBleedLength}d, IQR ±${prediction.iqrDays}d) | Stress lengthens: ${profile.lengthensUnderStress}
-            - Lifestyle & Stressors: ${profile.lifestyleNotes} | Raw Story: ${profile.rawContextStory}
+            - Lifestyle & Story: ${profile.lifestyleNotes} | ${profile.rawContextStory}
             - Comfort: ${profile.comfortFoodsAndDrinks} | Calming: ${profile.calmingHabits} | Avoid: ${profile.thingsToAvoid} | Affection: ${profile.preferredAffectionStyle}
-            - Today's log: ${todayLog?.let { "Flow=${it.flow.label}, Cramps=${it.crampIntensity}/10, Energy=${it.energyLevel}/5, Stress=${it.stressLevel}/5, Clots=${it.clotCount}" } ?: "None yet"}
+            - Today's log: ${todayLog?.let { "Flow=${it.flow.label}, Cramps=${it.crampIntensity}/10, Energy=${it.energyLevel}/5, Stress=${it.stressLevel}/5, Water=${it.hydrationCups} cups, Sleep=${it.sleepHours}h, Clots=${it.clotCount}" } ?: "None yet"}
             - Moon: ${lunar.tithiName} (${lunar.phaseDisplayName}, ${lunar.illuminationPercent}% lit)
             - Recent 6 cycles: $recentCycleSummary
             ${if (historyText.isNotBlank()) "Conversation History:\n$historyText" else ""}
             Rules:
-            1. If the user describes compound events (e.g. "cramps yesterday, bleeding started tonight, also she's stressed about NEET"), emit MULTIPLE items inside "actions" (yesterday's pre-bleed cramps + today's Day 1 + context update).
-            2. If purely asking a question or seeking advice/future forecast, set "actions": [] and give a rich, thoughtful answer in "replyText".
-            3. Never diagnose; suggest calm clinical check-in only if red flags exist.
+            1. For compound updates ("cramps yesterday, bleeding started tonight"), emit MULTIPLE items in "actions".
+            2. If the user asks about a past or future date (e.g. "+5 days" or "Dec 28"), emit SET_HOME_DATE with dayOffsetFromToday AND explain that day richly in replyText.
+            3. Set "autoLodge": true ONLY for simple daily symptom/mood/sleep/hydration logs; set false for Day 1 shifts, profile edits, or prediction changes.
+            4. Never diagnose; suggest calm clinical check-in only if red flags exist.
         """.trimIndent()
 
         runCatching {
-            val rawText = dispatchProvider(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, query)
+            val (rawText, usedModel) = dispatchProviderWithFallback(
+                provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, query
+            )
             val cleaned = extractJsonObject(rawText)
             val parsed = json.decodeFromString<CloudStructuredEnvelope>(cleaned)
 
@@ -265,6 +417,8 @@ class CloudAiClient @Inject constructor() {
                         markCycleSkipped = parsed.markCycleSkipped,
                         targetScreen = parsed.targetScreen,
                         profileExactAge = parsed.profileExactAge,
+                        profileWeightKg = parsed.profileWeightKg,
+                        profileHeightCm = parsed.profileHeightCm,
                         profileDistance = parsed.profileDistance,
                         profileLengthensUnderStress = parsed.profileLengthensUnderStress,
                         profileLifestyleNotes = parsed.profileLifestyleNotes,
@@ -273,6 +427,7 @@ class CloudAiClient @Inject constructor() {
                         profileThingsToAvoid = parsed.profileThingsToAvoid,
                         profileAffectionStyle = parsed.profileAffectionStyle,
                         profileAiSummary = parsed.profileAiSummary,
+                        autoLodge = parsed.actionType == "LOG_SYMPTOMS_ONLY",
                         summaryLabel = parsed.summaryLabel
                     )
                 )
@@ -283,9 +438,12 @@ class CloudAiClient @Inject constructor() {
                 val type = runCatching { ProposedActionType.valueOf(item.actionType) }
                     .getOrDefault(ProposedActionType.LOG_SYMPTOMS_ONLY)
                 val updatedProf = if (type == ProposedActionType.UPDATE_CONTEXT_PROFILE) {
+                    val age = item.profileExactAge?.coerceIn(13, 60) ?: profile.exactAge
                     profile.copy(
-                        exactAge = item.profileExactAge?.coerceIn(13, 60) ?: profile.exactAge,
-                        ageRange = (item.profileExactAge ?: profile.exactAge).toString(),
+                        exactAge = age,
+                        weightKg = item.profileWeightKg?.coerceIn(32f, 130f) ?: profile.weightKg,
+                        heightCm = item.profileHeightCm?.coerceIn(130, 200) ?: profile.heightCm,
+                        ageRange = age.toString(),
                         distance = item.profileDistance?.let { runCatching { CompanionDistance.valueOf(it) }.getOrNull() } ?: profile.distance,
                         lengthensUnderStress = item.profileLengthensUnderStress ?: profile.lengthensUnderStress,
                         lifestyleNotes = item.profileLifestyleNotes?.takeIf { it.isNotBlank() } ?: profile.lifestyleNotes,
@@ -297,9 +455,10 @@ class CloudAiClient @Inject constructor() {
                     )
                 } else null
 
+                val targetDay = todayEpochDay + item.dayOffsetFromToday.coerceIn(-60, 60)
                 AiProposedAction(
                     actionType = type,
-                    targetEpochDay = todayEpochDay + item.dayOffsetFromToday.coerceIn(-30, 0),
+                    targetEpochDay = targetDay.coerceAtMost(todayEpochDay),
                     markDayOne = item.markDayOne,
                     markBleedEnd = item.markBleedEnd,
                     preBleedSpottingOnly = item.preBleedSpottingOnly,
@@ -318,14 +477,16 @@ class CloudAiClient @Inject constructor() {
                     markCycleSkipped = item.markCycleSkipped,
                     updatedProfile = updatedProf,
                     targetScreen = item.targetScreen,
+                    jumpToEpochDay = if (type == ProposedActionType.SET_HOME_DATE) targetDay else null,
+                    autoLodgeEligible = item.autoLodge && type == ProposedActionType.LOG_SYMPTOMS_ONLY,
                     summaryLabel = item.summaryLabel.ifBlank { "Apply AI update" }
                 )
             }
 
             AiAssistantResponse(
-                replyText = parsed.replyText,
+                replyText = parsed.replyText.ifBlank { "I reviewed that for you—see the actions below." },
                 proposedActions = mappedActions,
-                sourceLabel = "${provider.displayName} • $cleanModel"
+                sourceLabel = "${provider.displayName} • $usedModel"
             )
         }
     }
@@ -341,13 +502,15 @@ class CloudAiClient @Inject constructor() {
         if (apiKey.isBlank()) {
             return@withContext ContextProfileAnalyzer.analyzeLocally(rawText, baseProfile)
         }
-        val cleanModel = modelId.ifBlank { provider.defaultModel }
+        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
         val systemPrompt = """
             Extract a structured wellness & lifestyle context profile from the user's description.
             Return ONLY JSON:
             {
               "replyText": "",
-              "profileExactAge": integer (exact age if given, else ${baseProfile.exactAge}),
+              "profileExactAge": integer (else ${baseProfile.exactAge}),
+              "profileWeightKg": float (else ${baseProfile.weightKg}),
+              "profileHeightCm": integer (else ${baseProfile.heightCm}),
               "profileDistance": "IN_PERSON" or "LONG_DISTANCE",
               "profileLengthensUnderStress": true/false,
               "profileLifestyleNotes": "concise summary of study/exam/work/sleep context",
@@ -356,16 +519,20 @@ class CloudAiClient @Inject constructor() {
               "profileThingsToAvoid": "comma-separated triggers/things to avoid",
               "profileAffectionStyle": "preferred affection/support style",
               "newBaselineLength": integer or null,
-              "profileAiSummary": "1 concise sentence explaining how Kalā tuned predictions & care for this context"
+              "profileAiSummary": "1 concise scientific sentence explaining how Kalā calibrated predictions, stress buffer & hydration for this profile"
             }
         """.trimIndent()
 
         runCatching {
-            val raw = dispatchProvider(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, rawText)
+            val (raw, _) = dispatchProviderWithFallback(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, rawText)
             val parsed = json.decodeFromString<CloudStructuredEnvelope>(extractJsonObject(raw))
             val age = parsed.profileExactAge?.coerceIn(13, 60) ?: baseProfile.exactAge
+            val wt = parsed.profileWeightKg?.coerceIn(32f, 130f) ?: baseProfile.weightKg
+            val ht = parsed.profileHeightCm?.coerceIn(130, 200) ?: baseProfile.heightCm
             baseProfile.copy(
                 exactAge = age,
+                weightKg = wt,
+                heightCm = ht,
                 ageRange = age.toString(),
                 distance = parsed.profileDistance?.let { runCatching { CompanionDistance.valueOf(it) }.getOrNull() } ?: baseProfile.distance,
                 baselineCycleLength = parsed.newBaselineLength?.coerceIn(21, 45) ?: baseProfile.baselineCycleLength,
@@ -377,7 +544,7 @@ class CloudAiClient @Inject constructor() {
                 preferredAffectionStyle = parsed.profileAffectionStyle?.takeIf { it.isNotBlank() } ?: baseProfile.preferredAffectionStyle,
                 rawContextStory = rawText.trim(),
                 aiContextSummary = parsed.profileAiSummary?.takeIf { it.isNotBlank() }
-                    ?: "AI profile calibrated for age $age & ${parsed.profileLifestyleNotes ?: "daily rhythm"}."
+                    ?: "Age $age, ${wt.toInt()} kg calibrated for ${parsed.profileLifestyleNotes ?: "daily rhythm"}."
             )
         }.getOrElse {
             ContextProfileAnalyzer.analyzeLocally(rawText, baseProfile)
@@ -397,14 +564,14 @@ class CloudAiClient @Inject constructor() {
         val fallback = CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
         if (apiKey.isBlank()) return@withContext fallback
 
-        val cleanModel = modelId.ifBlank { provider.defaultModel }
+        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
         val systemPrompt = """
-            Generate daily cycle-aware wisdom, a science-backed cycle fact, a general life-rhythm insight, and 3 warm short check-in messages for today.
+            Generate daily cycle-aware wisdom, a science-backed endocrine/cycle fact, a general life-rhythm insight, and 3 warm short check-in messages for today.
             Return ONLY JSON:
             {
               "todayTip": "2-sentence practical wellness/care tip for today",
-              "cycleFact": "2-sentence fascinating science-backed hormone or cycle physiology fact relevant to today's phase",
-              "lifeRhythmInsight": "2-sentence life-cycle & emotional rhythm insight tailored to age ${profile.exactAge} & lifestyle (${profile.lifestyleNotes})",
+              "cycleFact": "2-sentence science-backed hormone or physiology fact relevant to today's phase",
+              "lifeRhythmInsight": "2-sentence life-rhythm insight tailored to age ${profile.exactAge}, weight ${profile.weightKg.toInt()} kg & lifestyle (${profile.lifestyleNotes})",
               "checkInTone1": "short label",
               "checkInMsg1": "short natural message",
               "checkInTone2": "short label",
@@ -412,11 +579,11 @@ class CloudAiClient @Inject constructor() {
               "checkInTone3": "short label",
               "checkInMsg3": "short natural message"
             }
-            Context: Mode=${profile.mode.label}, Distance=${profile.distance.label}, Age=${profile.exactAge}, CycleDay=${prediction.currentCycleDay} (${prediction.activePhase.title}), Moon=${lunar.tithiName}, Comfort=${profile.comfortFoodsAndDrinks}, Lifestyle=${profile.lifestyleNotes}.
+            Context: Mode=${profile.mode.label}, Distance=${profile.distance.label}, Age=${profile.exactAge}, Weight=${profile.weightKg.toInt()}kg, CycleDay=${prediction.currentCycleDay} (${prediction.activePhase.title}), Moon=${lunar.tithiName}, Comfort=${profile.comfortFoodsAndDrinks}, Lifestyle=${profile.lifestyleNotes}.
         """.trimIndent()
 
         runCatching {
-            val raw = dispatchProvider(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, "Generate today's wisdom bundle.")
+            val (raw, usedModel) = dispatchProviderWithFallback(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, "Generate today's wisdom bundle.")
             val parsed = json.decodeFromString<CloudWisdomResponse>(extractJsonObject(raw))
             DailyWisdomBundle(
                 todayTip = parsed.todayTip,
@@ -428,49 +595,196 @@ class CloudAiClient @Inject constructor() {
                 checkInMsg2 = parsed.checkInMsg2.ifBlank { fallback.checkInMsg2 },
                 checkInTone3 = parsed.checkInTone3,
                 checkInMsg3 = parsed.checkInMsg3.ifBlank { fallback.checkInMsg3 },
-                sourceLabel = "${provider.displayName} • $cleanModel",
+                sourceLabel = "${provider.displayName} • $usedModel",
                 generatedEpochDay = todayEpochDay
             )
         }.getOrElse { fallback }
     }
 
-    private fun dispatchProvider(
+    /**
+     * Generates deeply personalized, magazine-editorial bullets for the Share Summary card
+     * using live cycle history, unlogged gaps, age, weight, and lifestyle stressors.
+     */
+    suspend fun generateShareSummaryAnalysis(
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String,
+        customBaseUrl: String,
+        cycles: List<CycleRecord>,
+        variability: CycleVariabilitySummary,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        todayEpochDay: Long
+    ): ShareSummaryAnalysis = withContext(Dispatchers.IO) {
+        val local = CareKnowledgeEngine.buildLocalShareAnalysis(cycles, variability, prediction, profile, todayEpochDay)
+        if (apiKey.isBlank()) return@withContext local
+
+        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
+        val rowsText = local.cycleRows.joinToString("; ") { "${it.rangeLabel}: ${it.durationLabel} (${it.badgeText})" }
+        val ageRange = AdaptiveCyclePredictor.clinicalNormalRangeForAge(profile.exactAge)
+        val waterMl = AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg)
+        val systemPrompt = """
+            You are writing concise, calming, clinically grounded copy for a beautiful vertical "Cycle Summary" graphic card.
+            Return ONLY JSON:
+            {
+              "title": "Cycle Summary",
+              "whyNormalTitle": "Why It Is Normal",
+              "whyNormalBullets": ["3 short crisp bullets max 11 words each referencing actual numbers, age ${profile.exactAge} range ${ageRange.first}–${ageRange.last}d, and lifestyle context"],
+              "homeHelpTitle": "What Helps at Home",
+              "homeHelpBullets": ["4 short actionable bullets max 12 words each referencing walk/yoga, morning sunlight, hydration (~${String.format("%.1fL", waterMl / 1000f)}), 7-8h sleep, and doctor threshold"]
+            }
+            Keep bullets ultra-clean, soothing, non-alarmist, and medically accurate.
+        """.trimIndent()
+        val userPrompt = "Age: ${profile.exactAge}, Weight: ${profile.weightKg.toInt()} kg, Height: ${profile.heightCm} cm, Lifestyle: ${profile.lifestyleNotes}, Story: ${profile.rawContextStory}, Cycles: $rowsText, Avg: ${variability.averageLength}d, Baseline: ${profile.baselineCycleLength}d, StressShift: ${variability.stressShiftDays}d"
+
+        runCatching {
+            val (raw, usedModel) = dispatchProviderWithFallback(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, userPrompt)
+            val parsed = json.decodeFromString<CloudShareAnalysisResponse>(extractJsonObject(raw))
+            local.copy(
+                title = parsed.title.ifBlank { local.title },
+                whyNormalTitle = parsed.whyNormalTitle.ifBlank { local.whyNormalTitle },
+                whyNormalBullets = parsed.whyNormalBullets.filter { it.isNotBlank() }.take(4).ifEmpty { local.whyNormalBullets },
+                homeHelpTitle = parsed.homeHelpTitle.ifBlank { local.homeHelpTitle },
+                homeHelpBullets = parsed.homeHelpBullets.filter { it.isNotBlank() }.take(4).ifEmpty { local.homeHelpBullets },
+                sourceLabel = "${provider.displayName} • $usedModel",
+                isAiGenerated = true
+            )
+        }.getOrElse { local }
+    }
+
+    private fun dispatchProviderWithFallback(
         provider: AiProvider,
         apiKey: String,
         modelId: String,
         customBaseUrl: String,
         systemPrompt: String,
         userPrompt: String
-    ): String = when (provider) {
-        AiProvider.GEMINI -> callGemini(apiKey, modelId, systemPrompt, userPrompt)
-        AiProvider.OPENAI -> callOpenAiCompatible(
-            endpoint = customBaseUrl.ifBlank { "https://api.openai.com/v1/chat/completions" },
-            apiKey = apiKey,
-            modelId = modelId,
-            systemPrompt = systemPrompt,
-            userPrompt = userPrompt,
-            extraHeaders = emptyMap()
-        )
-        AiProvider.OPENROUTER -> callOpenAiCompatible(
-            endpoint = customBaseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" },
-            apiKey = apiKey,
-            modelId = modelId,
-            systemPrompt = systemPrompt,
-            userPrompt = userPrompt,
-            extraHeaders = mapOf(
-                "HTTP-Referer" to "https://github.com/SenseGamein1/Kala",
-                "X-Title" to "Kala Lunar Companion"
+    ): Pair<String, String> = when (provider) {
+        AiProvider.GEMINI -> callGeminiWithAutoFallback(apiKey, modelId, systemPrompt, userPrompt)
+        AiProvider.OPENAI -> {
+            val raw = callOpenAiCompatible(
+                providerLabel = "OpenAI",
+                endpoint = customBaseUrl.ifBlank { "https://api.openai.com/v1/chat/completions" },
+                apiKey = apiKey,
+                modelId = modelId,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                extraHeaders = emptyMap()
             )
-        )
+            raw to modelId
+        }
+        AiProvider.OPENROUTER -> {
+            val raw = callOpenAiCompatible(
+                providerLabel = "OpenRouter",
+                endpoint = customBaseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" },
+                apiKey = apiKey,
+                modelId = modelId,
+                systemPrompt = systemPrompt,
+                userPrompt = userPrompt,
+                extraHeaders = mapOf(
+                    "HTTP-Referer" to "https://github.com/SenseGamein1/Kala",
+                    "X-Title" to "Kala Lunar Companion"
+                )
+            )
+            raw to modelId
+        }
     }
 
-    private fun callGemini(
+    /**
+     * Calls Gemini preferring the late-2026 Interactions API (`store: false`, no custom temperature),
+     * falls back cleanly to `generateContent`, and auto-retries once on HTTP 404 with a live discovered model.
+     */
+    private fun callGeminiWithAutoFallback(
         apiKey: String,
         modelId: String,
         systemPrompt: String,
         userPrompt: String
-    ): String {
-        val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent?key=$apiKey"
+    ): Pair<String, String> {
+        val clean = modelId.removePrefix("models/")
+        val firstAttempt = callGeminiSingleModel(apiKey, clean, systemPrompt, userPrompt)
+        if (firstAttempt.isSuccess) return firstAttempt.getOrThrow() to clean
+
+        val err = firstAttempt.exceptionOrNull()!!
+        val errMsg = err.message.orEmpty()
+        val isModelNotFound = errMsg.contains("404") ||
+            errMsg.contains("no longer available", ignoreCase = true) ||
+            errMsg.contains("NOT_FOUND", ignoreCase = true)
+
+        if (!isModelNotFound) throw err
+
+        val fallbackModel = extractRecommendedModel(errMsg, clean)
+            ?: runCatching { fetchGeminiModels(apiKey).firstOrNull { !it.equals(clean, ignoreCase = true) } }.getOrNull()
+            ?: AiProvider.GEMINI.defaultModel.takeIf { !it.equals(clean, ignoreCase = true) }
+            ?: throw err
+
+        val retryAttempt = callGeminiSingleModel(apiKey, fallbackModel, systemPrompt, userPrompt)
+        return retryAttempt.getOrThrow() to fallbackModel
+    }
+
+    private fun callGeminiSingleModel(
+        apiKey: String,
+        modelId: String,
+        systemPrompt: String,
+        userPrompt: String
+    ): Result<String> {
+        // 1. Try Gemini Interactions API first (recommended for gemini-3.5+ models; store=false keeps wellness data private)
+        val useInteractionsFirst = modelId.startsWith("gemini-3", ignoreCase = true)
+        if (useInteractionsFirst) {
+            val interResult = callGeminiInteractions(apiKey, modelId, systemPrompt, userPrompt)
+            if (interResult.isSuccess) return interResult
+            val errMsg = interResult.exceptionOrNull()?.message.orEmpty()
+            // If the model itself returned 404 (not endpoint missing), pass straight through so auto-upgrade runs
+            if (errMsg.contains("no longer available", ignoreCase = true) || errMsg.contains("is not found", ignoreCase = true)) {
+                return interResult
+            }
+        }
+        // 2. Clean stateless generateContent fallback (omit temperature on 3.5 / flash-lite models)
+        return callGeminiGenerateContent(apiKey, modelId, systemPrompt, userPrompt)
+    }
+
+    private fun callGeminiInteractions(
+        apiKey: String,
+        modelId: String,
+        systemPrompt: String,
+        userPrompt: String
+    ): Result<String> = runCatching {
+        val url = "https://generativelanguage.googleapis.com/v1beta/interactions"
+        val bodyObj = buildJsonObject {
+            put("model", modelId)
+            put("store", false)
+            put("input", "$systemPrompt\n\nUser request:\n$userPrompt")
+            putJsonObject("generation_config") {
+                put("response_mime_type", "application/json")
+            }
+        }
+        val req = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey)
+            .post(bodyObj.toString().toRequestBody(mediaJson))
+            .build()
+        client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) error(formatCompactError("Gemini", resp.code, raw))
+            val root = json.parseToJsonElement(raw).jsonObject
+            root["output_text"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }?.let { return@runCatching it }
+            val fromOutputs = root["outputs"]?.jsonArray?.lastOrNull()?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+            if (!fromOutputs.isNullOrBlank()) return@runCatching fromOutputs
+            val fromSteps = root["steps"]?.jsonArray?.lastOrNull()?.jsonObject?.get("content")?.jsonArray
+                ?.mapNotNull { it.jsonObject["text"]?.jsonPrimitive?.contentOrNull }
+                ?.joinToString("")
+            if (!fromSteps.isNullOrBlank()) return@runCatching fromSteps
+            error("Gemini returned an empty interaction response.")
+        }
+    }
+
+    private fun callGeminiGenerateContent(
+        apiKey: String,
+        modelId: String,
+        systemPrompt: String,
+        userPrompt: String
+    ): Result<String> = runCatching {
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/$modelId:generateContent"
+        val omitTemperature = modelId.contains("3.5", ignoreCase = true) || modelId.contains("flash-lite", ignoreCase = true)
         val bodyObj = buildJsonObject {
             putJsonObject("systemInstruction") {
                 putJsonArray("parts") {
@@ -487,25 +801,27 @@ class CloudAiClient @Inject constructor() {
             }
             putJsonObject("generationConfig") {
                 put("responseMimeType", "application/json")
-                put("temperature", 0.5)
+                if (!omitTemperature) put("temperature", 0.5)
             }
         }
         val req = Request.Builder()
             .url(url)
+            .header("x-goog-api-key", apiKey)
             .post(bodyObj.toString().toRequestBody(mediaJson))
             .build()
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("Gemini HTTP ${resp.code}: $raw")
+            if (!resp.isSuccessful) error(formatCompactError("Gemini", resp.code, raw))
             val root = json.parseToJsonElement(raw).jsonObject
-            return root["candidates"]?.jsonArray?.firstOrNull()
+            root["candidates"]?.jsonArray?.firstOrNull()
                 ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()
-                ?.jsonObject?.get("text")?.jsonPrimitive?.content
-                ?: error("Missing text in Gemini response")
+                ?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                ?: error("Missing text in Gemini response.")
         }
     }
 
     private fun callOpenAiCompatible(
+        providerLabel: String,
         endpoint: String,
         apiKey: String,
         modelId: String,
@@ -534,11 +850,11 @@ class CloudAiClient @Inject constructor() {
         extraHeaders.forEach { (k, v) -> builder.header(k, v) }
         client.newCall(builder.build()).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error("API HTTP ${resp.code}: $raw")
+            if (!resp.isSuccessful) error(formatCompactError(providerLabel, resp.code, raw))
             val root = json.parseToJsonElement(raw).jsonObject
             return root["choices"]?.jsonArray?.firstOrNull()
-                ?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.content
-                ?: error("Missing content in AI response")
+                ?.jsonObject?.get("message")?.jsonObject?.get("content")?.jsonPrimitive?.contentOrNull
+                ?: error("Missing content in $providerLabel response.")
         }
     }
 

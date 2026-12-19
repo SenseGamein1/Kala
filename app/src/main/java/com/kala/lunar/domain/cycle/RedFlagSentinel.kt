@@ -111,7 +111,11 @@ object RedFlagSentinel {
         return buildString {
             appendLine("CLINICAL CYCLE & SYMPTOM BRIEF")
             appendLine("Generated: ${LocalDate.ofEpochDay(todayEpochDay).format(dateFmt)}")
-            appendLine("Age: ${profile.exactAge} yrs | Stress-Sensitive Cycles: ${if (profile.lengthensUnderStress) "Yes" else "No"} | Context: ${profile.lifestyleNotes.ifBlank { "General" }}")
+            val ageRange = AdaptiveCyclePredictor.clinicalNormalRangeForAge(profile.exactAge)
+            val waterMl = AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg)
+            appendLine("Age: ${profile.exactAge} yrs | Weight: ${profile.weightKg.toInt()} kg | Height: ${profile.heightCm} cm | Hydration Target: ~${String.format("%.1f L", waterMl / 1000f)}/day")
+            appendLine("FIGO/ACOG Reference Range (Age ${profile.exactAge}): ${ageRange.first}–${ageRange.last} days | Stress-Sensitive: ${if (profile.lengthensUnderStress) "Yes" else "No"}")
+            appendLine("Context: ${profile.lifestyleNotes.ifBlank { "General" }}")
             appendLine("Current Adaptive Baseline: ${prediction.expectedCycleLength} days (IQR ±${prediction.iqrDays}d), Avg Bleed: ${prediction.expectedBleedLength} days")
             appendLine()
             appendLine("LAST ${sorted.size} RECORDED CYCLES:")

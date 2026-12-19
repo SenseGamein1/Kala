@@ -54,6 +54,8 @@ data class AiProposedAction(
     val markCycleSkipped: Boolean = false,
     val updatedProfile: ContextProfile? = null,
     val targetScreen: String? = null,
+    val jumpToEpochDay: Long? = null,
+    val autoLodgeEligible: Boolean = false,
     val summaryLabel: String
 )
 
@@ -65,8 +67,34 @@ enum class ProposedActionType {
     ADJUST_PREDICTION,
     UPDATE_CONTEXT_PROFILE,
     OPEN_SCREEN,
+    SET_HOME_DATE,
     ADVICE_ONLY
 }
+
+@Immutable
+data class AiConnectionTestResult(
+    val message: String,
+    val resolvedModelId: String,
+    val autoSwitchedFrom: String? = null
+)
+
+@Immutable
+data class TimelineDayForecast(
+    val epochDay: Long,
+    val cycleDay: Int,
+    val phase: CyclePhase,
+    val isPast: Boolean,
+    val isToday: Boolean,
+    val isFuture: Boolean,
+    val actualLog: DailyLogRecord?,
+    val hormonePoint: HormonePoint,
+    val lunar: LunarSnapshot,
+    val feeling: FeelingForecast,
+    val actions: List<ThoughtfulAction>,
+    val doItems: List<String>,
+    val avoidItems: List<String>,
+    val contextCue: String
+)
 
 @Immutable
 data class AiAssistantResponse(
@@ -112,17 +140,30 @@ data class DailyWisdomBundle(
 enum class AiProvider(val displayName: String, val defaultModel: String, val presetModels: List<String>) {
     GEMINI(
         displayName = "Google AI Studio (Gemini)",
-        defaultModel = "gemini-2.5-flash",
-        presetModels = listOf("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")
+        defaultModel = "gemini-3.5-flash-lite",
+        presetModels = listOf(
+            "gemini-3.5-flash-lite",
+            "gemini-3.5-flash",
+            "gemini-3.5-pro",
+            "gemini-3-flash-preview"
+        )
     ),
     OPENAI(
         displayName = "OpenAI (ChatGPT)",
-        defaultModel = "gpt-4o-mini",
-        presetModels = listOf("gpt-4o-mini", "gpt-4o", "o4-mini")
+        defaultModel = "gpt-6-luna",
+        presetModels = listOf(
+            "gpt-6-luna",
+            "gpt-6.1-terra",
+            "gpt-4o-mini"
+        )
     ),
     OPENROUTER(
         displayName = "OpenRouter",
-        defaultModel = "google/gemini-2.0-flash-exp:free",
-        presetModels = listOf("google/gemini-2.0-flash-exp:free", "openai/gpt-4o-mini", "anthropic/claude-3.5-sonnet")
+        defaultModel = "google/gemini-3.5-flash-lite",
+        presetModels = listOf(
+            "google/gemini-3.5-flash-lite",
+            "openai/gpt-6-luna",
+            "anthropic/claude-sonnet-4.5"
+        )
     )
 }

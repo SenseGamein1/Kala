@@ -18,7 +18,7 @@ import com.kala.lunar.data.local.entity.DailyLogEntity
         DailyLogEntity::class,
         ContextProfileEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 abstract class KalaDatabase : RoomDatabase() {
@@ -35,6 +35,13 @@ abstract class KalaDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE context_profile ADD COLUMN exactAge INTEGER NOT NULL DEFAULT 21")
                 db.execSQL("ALTER TABLE context_profile ADD COLUMN rawContextStory TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE context_profile ADD COLUMN aiContextSummary TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE context_profile ADD COLUMN weightKg REAL NOT NULL DEFAULT 55.0")
+                db.execSQL("ALTER TABLE context_profile ADD COLUMN heightCm INTEGER NOT NULL DEFAULT 160")
             }
         }
     }

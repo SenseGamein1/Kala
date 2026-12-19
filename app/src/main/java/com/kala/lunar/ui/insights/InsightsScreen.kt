@@ -84,7 +84,7 @@ fun InsightsScreen(
     }
 
     val variability = dashboard.variability
-    val cardBrush = remember { Brush.verticalGradient(listOf(Color(0xFF151029), Color(0xFF0E0A1C))) }
+    val cardBrush = Brush.verticalGradient(listOf(KalaColors.CardTop, KalaColors.CardBottom))
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -195,6 +195,78 @@ fun InsightsScreen(
             }
         }
 
+        // Phase Symptom Pattern Summary & Hydration vs Weight Goal
+        item(key = "phase_patterns") {
+            val todayCups = dashboard.logsByDay[dashboard.todayEpochDay]?.hydrationCups ?: 0
+            val goalCups = dashboard.hydrationGoalCups
+            val litGoal = String.format("%.1f L", dashboard.hydrationGoalMl / 1000f)
+            val waterFrac = (todayCups.toFloat() / goalCups.coerceAtLeast(1)).coerceIn(0f, 1f)
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(cardBrush)
+                    .border(0.8.dp, KalaColors.IndigoBorder, RoundedCornerShape(22.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Hydration & Phase Patterns",
+                    fontFamily = FontFamily.Serif,
+                    fontSize = 18.sp,
+                    color = KalaColors.StarlightIvory
+                )
+                Text(
+                    text = "Today's fluid intake: $todayCups / $goalCups cups (~$litGoal goal for ${dashboard.profile.weightKg.toInt()} kg)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KalaColors.StarlightIvory
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape)
+                        .background(KalaColors.ChipSurface)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(waterFrac)
+                            .height(8.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF5BAFD6))
+                    )
+                }
+
+                if (dashboard.phasePatterns.isNotEmpty()) {
+                    dashboard.phasePatterns.forEach { pat ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KalaColors.ChipSurface)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(pat.phase.title, style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
+                                Text(
+                                    "${pat.loggedDays} day(s) • Top mood: ${pat.topMood}",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                            Text(
+                                "E ${String.format("%.1f", pat.avgEnergy)}/5 • S ${String.format("%.1f", pat.avgStress)}/5",
+                                fontSize = 11.sp,
+                                color = KalaColors.LavenderMuted
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         // Cycle History Manager (review, mark skipped >50d gaps, or remove entries)
         if (dashboard.cycles.isNotEmpty()) {
             item(key = "cycle_history_manager") {
@@ -227,7 +299,7 @@ fun InsightsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF120E24))
+                                .background(KalaColors.ChipSurface)
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -368,6 +440,14 @@ private fun HormoneChartCard(
                     }
                 }
             )
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                listOf(1, curve.size / 3, (curve.size * 2) / 3, curve.size).forEach { d ->
+                    Text("D$d", fontSize = 10.sp, color = KalaColors.LavenderDim)
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(12.dp))

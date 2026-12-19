@@ -26,7 +26,7 @@ object AppModule {
             KalaDatabase::class.java,
             KalaDatabase.DATABASE_NAME
         )
-            .addMigrations(KalaDatabase.MIGRATION_1_2)
+            .addMigrations(KalaDatabase.MIGRATION_1_2, KalaDatabase.MIGRATION_2_3)
             .build()
     }
 

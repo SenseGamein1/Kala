@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.DailyWisdomBundle
+import com.kala.lunar.domain.model.ShareSummaryAnalysis
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -33,6 +34,11 @@ enum class AppIconStyle(
     SKYNOTES("com.kala.lunar.LauncherSkyNotes", "SkyNotes", "Constellation")
 }
 
+enum class AppThemeMode(val title: String, val subtitle: String) {
+    COSMIC_VELVET("Cosmic Velvet", "Deep midnight obsidian & stardust"),
+    WARM_PEARL("Warm Pearl", "Soft pastel dawn inspired editorial")
+}
+
 data class KalaSettings(
     val cloudAiEnabled: Boolean = false,
     val aiProvider: AiProvider = AiProvider.GEMINI,
@@ -41,7 +47,9 @@ data class KalaSettings(
     val openRouterApiKey: String = "",
     val aiModelId: String = AiProvider.GEMINI.defaultModel,
     val customAiBaseUrl: String = "",
+    val autoLodgeAiLogs: Boolean = true,
     val activeIconStyle: AppIconStyle = AppIconStyle.KALA,
+    val themeMode: AppThemeMode = AppThemeMode.COSMIC_VELVET,
     val notificationsEnabled: Boolean = true,
     val ultraDiscreetNotifications: Boolean = true,
     val customNotificationText: String = "",
@@ -56,7 +64,8 @@ data class KalaSettings(
     val lastBackupEpochMs: Long = 0L,
     val lastBackupStatus: String = "Not synced yet",
     val onboardingCompleted: Boolean = false,
-    val cachedWisdom: DailyWisdomBundle? = null
+    val cachedWisdom: DailyWisdomBundle? = null,
+    val cachedShareAnalysis: ShareSummaryAnalysis? = null
 )
 
 @Singleton
@@ -73,7 +82,9 @@ class KalaPreferences @Inject constructor(
         val OPENROUTER_API_KEY = stringPreferencesKey("openrouter_api_key")
         val AI_MODEL_ID = stringPreferencesKey("ai_model_id")
         val CUSTOM_AI_BASE_URL = stringPreferencesKey("custom_ai_base_url")
+        val AUTO_LODGE_AI_LOGS = booleanPreferencesKey("auto_lodge_ai_logs")
         val ACTIVE_ICON_STYLE = stringPreferencesKey("active_alias")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val NOTIFICATIONS_ENABLED = booleanPreferencesKey("notifications_enabled")
         val ULTRA_DISCREET_NOTIF = booleanPreferencesKey("ultra_discreet_notif")
         val CUSTOM_NOTIF_TEXT = stringPreferencesKey("custom_notif_text")
@@ -89,17 +100,26 @@ class KalaPreferences @Inject constructor(
         val LAST_BACKUP_STATUS = stringPreferencesKey("last_backup_status")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
         val CACHED_WISDOM_JSON = stringPreferencesKey("cached_wisdom_json")
+        val CACHED_SHARE_ANALYSIS_JSON = stringPreferencesKey("cached_share_analysis_json")
     }
 
     val settingsFlow: Flow<KalaSettings> = context.kalaDataStore.data.map { p ->
         val provider = runCatching {
             AiProvider.valueOf(p[Keys.AI_PROVIDER] ?: AiProvider.GEMINI.name)
         }.getOrDefault(AiProvider.GEMINI)
+        val rawModel = (p[Keys.AI_MODEL_ID] ?: provider.defaultModel).trim()
+        val migratedModel = migrateRetiredModelId(provider, rawModel)
         val iconStyle = runCatching {
             AppIconStyle.valueOf(p[Keys.ACTIVE_ICON_STYLE] ?: AppIconStyle.KALA.name)
         }.getOrDefault(AppIconStyle.KALA)
+        val themeMode = runCatching {
+            AppThemeMode.valueOf(p[Keys.THEME_MODE] ?: AppThemeMode.COSMIC_VELVET.name)
+        }.getOrDefault(AppThemeMode.COSMIC_VELVET)
         val wisdom = p[Keys.CACHED_WISDOM_JSON]?.takeIf { it.isNotBlank() }?.let { raw ->
             runCatching { json.decodeFromString<DailyWisdomBundle>(raw) }.getOrNull()
+        }
+        val shareAnalysis = p[Keys.CACHED_SHARE_ANALYSIS_JSON]?.takeIf { it.isNotBlank() }?.let { raw ->
+            runCatching { json.decodeFromString<ShareSummaryAnalysis>(raw) }.getOrNull()
         }
 
         KalaSettings(
@@ -108,9 +128,11 @@ class KalaPreferences @Inject constructor(
             geminiApiKey = p[Keys.GEMINI_API_KEY] ?: "",
             openAiApiKey = p[Keys.OPENAI_API_KEY] ?: "",
             openRouterApiKey = p[Keys.OPENROUTER_API_KEY] ?: "",
-            aiModelId = p[Keys.AI_MODEL_ID] ?: provider.defaultModel,
+            aiModelId = migratedModel,
             customAiBaseUrl = p[Keys.CUSTOM_AI_BASE_URL] ?: "",
+            autoLodgeAiLogs = p[Keys.AUTO_LODGE_AI_LOGS] ?: true,
             activeIconStyle = iconStyle,
+            themeMode = themeMode,
             notificationsEnabled = p[Keys.NOTIFICATIONS_ENABLED] ?: true,
             ultraDiscreetNotifications = p[Keys.ULTRA_DISCREET_NOTIF] ?: true,
             customNotificationText = p[Keys.CUSTOM_NOTIF_TEXT] ?: "",
@@ -125,8 +147,25 @@ class KalaPreferences @Inject constructor(
             lastBackupEpochMs = p[Keys.LAST_BACKUP_MS] ?: 0L,
             lastBackupStatus = p[Keys.LAST_BACKUP_STATUS] ?: "Not synced yet",
             onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
-            cachedWisdom = wisdom
+            cachedWisdom = wisdom,
+            cachedShareAnalysis = shareAnalysis
         )
+    }
+
+    private fun migrateRetiredModelId(provider: AiProvider, modelId: String): String {
+        if (modelId.isBlank()) return provider.defaultModel
+        val lower = modelId.lowercase()
+        return when (provider) {
+            AiProvider.GEMINI -> if (lower in setOf("gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash", "gemini-1.5-pro", "models/gemini-2.5-flash")) {
+                AiProvider.GEMINI.defaultModel
+            } else modelId.removePrefix("models/")
+            AiProvider.OPENAI -> if (lower in setOf("gpt-4.1-mini", "gpt-3.5-turbo")) {
+                AiProvider.OPENAI.defaultModel
+            } else modelId
+            AiProvider.OPENROUTER -> if (lower == "google/gemini-2.0-flash-exp:free") {
+                AiProvider.OPENROUTER.defaultModel
+            } else modelId
+        }
     }
 
     suspend fun updateAiConfig(
@@ -151,6 +190,18 @@ class KalaPreferences @Inject constructor(
 
     suspend fun setActiveIconStyle(style: AppIconStyle) {
         context.kalaDataStore.edit { it[Keys.ACTIVE_ICON_STYLE] = style.name }
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.kalaDataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAutoLodgeAiLogs(enabled: Boolean) {
+        context.kalaDataStore.edit { it[Keys.AUTO_LODGE_AI_LOGS] = enabled }
+    }
+
+    suspend fun saveCachedShareAnalysis(analysis: ShareSummaryAnalysis) {
+        context.kalaDataStore.edit { it[Keys.CACHED_SHARE_ANALYSIS_JSON] = json.encodeToString(analysis) }
     }
 
     suspend fun updateNotifications(enabled: Boolean, ultraDiscreet: Boolean, customText: String) {

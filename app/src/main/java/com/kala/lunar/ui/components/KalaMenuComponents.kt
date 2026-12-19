@@ -43,21 +43,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kala.lunar.ui.theme.KalaColors
 
-private val consistentCardBrush = Brush.verticalGradient(
-    colors = listOf(Color(0xFF151029), Color(0xFF0E0A1C))
-)
-
 @Composable
 fun KalaMenuCard(
     modifier: Modifier = Modifier,
     borderColor: Color = KalaColors.IndigoBorder,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val cardBrush = Brush.verticalGradient(colors = listOf(KalaColors.CardTop, KalaColors.CardBottom))
     Column(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(consistentCardBrush)
+            .background(cardBrush)
             .border(0.8.dp, borderColor, RoundedCornerShape(22.dp))
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),

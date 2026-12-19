@@ -6,9 +6,11 @@ import com.kala.lunar.domain.model.AiProvider
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
+import com.kala.lunar.domain.model.CycleVariabilitySummary
 import com.kala.lunar.domain.model.DailyLogRecord
 import com.kala.lunar.domain.model.DailyWisdomBundle
 import com.kala.lunar.domain.model.LunarSnapshot
+import com.kala.lunar.domain.model.ShareSummaryAnalysis
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -91,6 +93,27 @@ class HybridCompanionEngine @Inject constructor(
             cloudAiClient.generateDailyWisdom(provider, apiKey, modelId, customBaseUrl, todayEpochDay, prediction, profile, lunar)
         } else {
             CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
+        }
+    }
+
+    suspend fun generateShareAnalysis(
+        cycles: List<CycleRecord>,
+        variability: CycleVariabilitySummary,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        todayEpochDay: Long,
+        cloudEnabled: Boolean,
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String,
+        customBaseUrl: String
+    ): ShareSummaryAnalysis {
+        return if (cloudEnabled && apiKey.isNotBlank()) {
+            cloudAiClient.generateShareSummaryAnalysis(
+                provider, apiKey, modelId, customBaseUrl, cycles, variability, prediction, profile, todayEpochDay
+            )
+        } else {
+            CareKnowledgeEngine.buildLocalShareAnalysis(cycles, variability, prediction, profile, todayEpochDay)
         }
     }
 }

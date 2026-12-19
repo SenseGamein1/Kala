@@ -100,16 +100,17 @@ fun CosmicCalendarScreen(
         derivedStateOf { listState.firstVisibleItemIndex != currentMonthIdx }
     }
 
+    val isDark = KalaColors.isDark
     val textMeasurer = rememberTextMeasurer()
-    val normalDayLayouts = remember(textMeasurer) {
+    val normalDayLayouts = remember(textMeasurer, isDark) {
         val style = TextStyle(color = KalaColors.StarlightIvory.copy(alpha = 0.88f), fontSize = 11.sp)
         Array(32) { day -> textMeasurer.measure(day.toString(), style) }
     }
-    val todayDayLayouts = remember(textMeasurer) {
+    val todayDayLayouts = remember(textMeasurer, isDark) {
         val style = TextStyle(color = KalaColors.RoseGold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Array(32) { day -> textMeasurer.measure(day.toString(), style) }
     }
-    val cycleDayLayouts = remember(textMeasurer) {
+    val cycleDayLayouts = remember(textMeasurer, isDark) {
         val style = TextStyle(color = KalaColors.LavenderDim, fontSize = 8.5.sp)
         Array(46) { d -> textMeasurer.measure("D$d", style) }
     }
@@ -142,7 +143,7 @@ fun CosmicCalendarScreen(
                         color = if (showCycleDayTag) KalaColors.RoseGold else KalaColors.LavenderMuted,
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF17112D))
+                            .background(KalaColors.ChipSurface)
                             .border(0.7.dp, if (showCycleDayTag) KalaColors.RoseGold else KalaColors.IndigoBorder, RoundedCornerShape(12.dp))
                             .clickable { showCycleDayTag = !showCycleDayTag }
                             .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -165,10 +166,10 @@ fun CosmicCalendarScreen(
                             text = f.label,
                             fontSize = 11.sp,
                             fontWeight = if (sel) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (sel) KalaColors.ObsidianBg else KalaColors.LavenderMuted,
+                            color = if (sel) KalaColors.OnAccent else KalaColors.LavenderMuted,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (sel) KalaColors.RoseGold else Color(0xFF151029))
+                                .background(if (sel) KalaColors.RoseGold else KalaColors.ChipSurface)
                                 .clickable { activeFilter = f }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         )
@@ -183,7 +184,7 @@ fun CosmicCalendarScreen(
                             color = if (isCurrentVisible) KalaColors.PhaseOvulatory else KalaColors.LavenderDim,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFF120E24))
+                                .background(KalaColors.VelvetSurface)
                                 .border(0.6.dp, if (isCurrentVisible) KalaColors.PhaseOvulatory.copy(alpha = 0.5f) else KalaColors.IndigoBorder, RoundedCornerShape(12.dp))
                                 .clickable { scope.launch { listState.animateScrollToItem(index) } }
                                 .padding(horizontal = 9.dp, vertical = 5.dp)

@@ -67,6 +67,7 @@ fun DayInspectorSheet(
     onMarkPreBleedOnly: (Long) -> Unit,
     onQuickSaveLog: (DailyLogRecord) -> Unit,
     onOpenFullLogger: (Long) -> Unit,
+    onJumpHomeHere: (Long) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -257,13 +258,22 @@ fun DayInspectorSheet(
             }
 
             Spacer(modifier = Modifier.height(14.dp))
-            Button(
-                onClick = { onOpenFullLogger(epochDay) },
-                colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Open Full Symptom & Clot Logger", color = KalaColors.ObsidianBg)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { onJumpHomeHere(epochDay) },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Time-Travel Home", color = KalaColors.PhaseOvulatory, maxLines = 1)
+                }
+                Button(
+                    onClick = { onOpenFullLogger(epochDay) },
+                    colors = ButtonDefaults.buttonColors(containerColor = KalaColors.RoseGold),
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Full Logger", color = KalaColors.OnAccent, maxLines = 1)
+                }
             }
             Spacer(modifier = Modifier.height(20.dp))
         }

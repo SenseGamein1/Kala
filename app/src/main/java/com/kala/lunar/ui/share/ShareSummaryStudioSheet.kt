@@ -1,5 +1,7 @@
 package com.kala.lunar.ui.share
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,44 +10,59 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.kala.lunar.data.export.SummaryBundleData
 import com.kala.lunar.data.export.SummaryExportOptions
+import com.kala.lunar.data.export.SummaryExportRenderer
 import com.kala.lunar.data.export.SummaryTheme
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
+import com.kala.lunar.ui.components.KalaSheetHeader
+import com.kala.lunar.ui.components.KalaTextField
 import com.kala.lunar.ui.theme.KalaColors
-import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ShareSummaryStudioSheet(
     dashboard: KalaDashboardSnapshot,
     options: SummaryExportOptions,
+    isPolishing: Boolean,
+    onPolishWithAi: () -> Unit,
     onUpdateOptions: ((SummaryExportOptions) -> SummaryExportOptions) -> Unit,
     onSharePng: () -> Unit,
     onSavePng: () -> Unit,
@@ -53,14 +70,27 @@ fun ShareSummaryStudioSheet(
     onDismiss: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val isDark = options.theme == SummaryTheme.COSMIC_NIGHT
-    val previewBg = if (isDark) KalaColors.ObsidianBg else Color(0xFFFDF6F4)
-    val previewCard = if (isDark) KalaColors.IndigoCard else Color.White
-    val previewText = if (isDark) KalaColors.StarlightIvory else Color(0xFF2A1F33)
-    val previewSub = if (isDark) KalaColors.LavenderMuted else Color(0xFF6E5D7C)
-    val previewAccent = if (isDark) KalaColors.RoseGold else Color(0xFFD45B73)
+    val context = LocalContext.current
+    val previewRenderer = remember(context) { SummaryExportRenderer(context.applicationContext) }
+    var previewBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
-    val dateFmt = DateTimeFormatter.ofPattern("dd MMM")
+    val bundle = remember(dashboard) {
+        SummaryBundleData(
+            prediction = dashboard.prediction,
+            variability = dashboard.variability,
+            analysis = dashboard.shareAnalysis,
+            lunar = dashboard.lunarToday,
+            chandraKala = dashboard.chandraKalaToday,
+            profile = dashboard.profile,
+            recentLogs = dashboard.logs.sortedByDescending { it.epochDay }.take(8),
+            comfortTips = dashboard.thoughtfulActions.map { "${it.title}: ${it.description}" },
+            todayEpochDay = dashboard.todayEpochDay
+        )
+    }
+
+    LaunchedEffect(bundle, options) {
+        previewBitmap = previewRenderer.renderPngBitmap(bundle, options)
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -77,19 +107,26 @@ fun ShareSummaryStudioSheet(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Shareable Summary Studio", style = MaterialTheme.typography.headlineSmall)
-                Text("Choose exact blocks & theme before exporting 9:16 PNG or A4 PDF.", style = MaterialTheme.typography.bodySmall)
-                Spacer(modifier = Modifier.height(10.dp))
+                KalaSheetHeader(
+                    title = "AI Cycle Summary Studio",
+                    subtitle = "WYSIWYG 9:16 editorial card rendered from live cycle analysis.",
+                    onDismiss = onDismiss
+                )
 
-                // Theme Picker
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Theme Picker + AI Polish button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     SummaryTheme.entries.forEach { t ->
                         FilterChip(
                             selected = options.theme == t,
                             onClick = { onUpdateOptions { it.copy(theme = t) } },
-                            label = { Text(t.label) },
+                            label = { Text(t.label, maxLines = 1) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = KalaColors.IndigoElevated,
                                 selectedLabelColor = KalaColors.RoseGold
@@ -98,81 +135,86 @@ fun ShareSummaryStudioSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Live Compact Card Preview
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(previewBg)
-                        .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                OutlinedButton(
+                    onClick = onPolishWithAi,
+                    enabled = !isPolishing,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
                 ) {
+                    if (isPolishing) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = KalaColors.RoseGold)
+                    } else {
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(16.dp))
+                    }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (options.discreetHeaderMode) "Kalā • Lunar Rhythm Notes" else "Kalā • Cycle & Wellness Brief",
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Bold,
-                        color = previewText
+                        text = if (dashboard.settings.cloudAiEnabled) "Analyze & Polish Card with AI" else "Refresh Local Analysis",
+                        color = KalaColors.RoseGold
                     )
-                    Text(
-                        text = "${LocalDate.ofEpochDay(dashboard.todayEpochDay).format(dateFmt)} • ${dashboard.profile.cityName}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = previewSub
-                    )
+                }
 
-                    if (options.includeCurrentDayAndWindow) {
-                        PreviewMiniCard(previewCard, previewAccent, previewText, "CURRENT WINDOW",
-                            "Day ${dashboard.prediction.currentCycleDay} • ${dashboard.prediction.activePhase.title}\nNext shift ~${LocalDate.ofEpochDay(dashboard.prediction.predictedNextStartEpochDay).format(dateFmt)}")
-                    }
-                    if (options.includeCycleHistory) {
-                        val hist = dashboard.variability.completedCycleLengths.takeLast(4).joinToString(" | ") { "${it.first}: ${it.second}d" }
-                            .ifBlank { "Baseline ${dashboard.variability.baselineLength}d" }
-                        PreviewMiniCard(previewCard, previewAccent, previewText, "CYCLE HISTORY", hist)
-                    }
-                    if (options.includeReassuranceContext) {
-                        PreviewMiniCard(previewCard, previewAccent, previewText, "IS IT NORMAL?", dashboard.variability.clinicalRangeNote)
-                    }
-                    if (options.includeComfortTips) {
-                        val tip = dashboard.thoughtfulActions.firstOrNull()?.let { "${it.title}: ${it.description}" } ?: "Warm tea & calm rest."
-                        PreviewMiniCard(previewCard, previewAccent, previewText, "COMFORT & CARE", tip)
-                    }
-                    if (options.includeSymptomClotLog) {
-                        val logCount = dashboard.logs.size
-                        PreviewMiniCard(previewCard, previewAccent, previewText, "SYMPTOM & CLOT LOG", "$logCount recorded daily entries included in export")
-                    }
-                    if (options.includeMoonAndChandraKala) {
-                        PreviewMiniCard(previewCard, previewAccent, previewText, "LUNAR TITHI & CHANDRA KALĀ",
-                            "${dashboard.lunarToday.tithiName} • Focus: ${dashboard.chandraKalaToday.focusZoneLabel}")
+                // True WYSIWYG Live Rendered Card Preview (exact exported pixels!)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(0.76f)
+                        .align(Alignment.CenterHorizontally)
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.dp, KalaColors.IndigoBorder, RoundedCornerShape(22.dp))
+                        .background(KalaColors.IndigoCard),
+                    contentAlignment = Alignment.Center
+                ) {
+                    val bmp = previewBitmap
+                    if (bmp != null) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Cycle Summary Live Preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        CircularProgressIndicator(color = KalaColors.RoseGold, modifier = Modifier.size(28.dp))
                     }
                 }
 
-                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "Source: ${dashboard.shareAnalysis.sourceLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = KalaColors.LavenderDim,
+                    modifier = Modifier.align(Alignment.CenterHorizontally)
+                )
+
+                KalaTextField(
+                    value = options.customSubtitle,
+                    onValueChange = { sub -> onUpdateOptions { it.copy(customSubtitle = sub) } },
+                    label = "Subtitle / Date Range (optional)",
+                    placeholder = dashboard.shareAnalysis.dateRangeSubtitle
+                )
+
                 Text("Included Sections", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
 
-                ToggleRow("Cycle-by-Cycle History & Lengths", options.includeCycleHistory) {
+                ToggleRow("Cycle-by-Cycle History & Unlogged Gaps", options.includeCycleHistory) {
                     onUpdateOptions { o -> o.copy(includeCycleHistory = it) }
                 }
-                ToggleRow("Current Cycle Day & Predicted Window", options.includeCurrentDayAndWindow) {
-                    onUpdateOptions { o -> o.copy(includeCurrentDayAndWindow = it) }
-                }
-                ToggleRow("\"Is It Normal?\" Clinical Range Context", options.includeReassuranceContext) {
+                ToggleRow("\"Why It Is Normal\" Clinical Card", options.includeReassuranceContext) {
                     onUpdateOptions { o -> o.copy(includeReassuranceContext = it) }
                 }
-                ToggleRow("Daily Comfort & Wellness Tips", options.includeComfortTips) {
+                ToggleRow("\"What Helps at Home\" Guidance Card", options.includeComfortTips) {
                     onUpdateOptions { o -> o.copy(includeComfortTips = it) }
+                }
+                ToggleRow("Current Cycle Day & Next Window", options.includeCurrentDayAndWindow) {
+                    onUpdateOptions { o -> o.copy(includeCurrentDayAndWindow = it) }
                 }
                 ToggleRow("Detailed Symptom & Clot Log (Doctor View)", options.includeSymptomClotLog) {
                     onUpdateOptions { o -> o.copy(includeSymptomClotLog = it) }
                 }
-                ToggleRow("Moon Phase & Chandra Kalā Insights", options.includeMoonAndChandraKala) {
+                ToggleRow("Moon Phase & Chandra Kalā Focus", options.includeMoonAndChandraKala) {
                     onUpdateOptions { o -> o.copy(includeMoonAndChandraKala = it) }
                 }
-                ToggleRow("Discreet Header Mode (Poetic title)", options.discreetHeaderMode) {
+                ToggleRow("Discreet Title (Cycle Summary)", options.discreetHeaderMode) {
                     onUpdateOptions { o -> o.copy(discreetHeaderMode = it) }
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(6.dp))
             }
 
             // Pinned Export Action Bar
@@ -192,13 +234,13 @@ fun ShareSummaryStudioSheet(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Share 9:16 PNG", color = KalaColors.ObsidianBg)
+                        Text("Share 9:16 PNG", color = KalaColors.OnAccent, maxLines = 1)
                     }
                     OutlinedButton(
                         onClick = onSavePng,
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Save PNG", color = KalaColors.StarlightIvory)
+                        Text("Save PNG", color = KalaColors.StarlightIvory, maxLines = 1)
                     }
                 }
                 Spacer(modifier = Modifier.height(6.dp))
@@ -211,27 +253,6 @@ fun ShareSummaryStudioSheet(
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun PreviewMiniCard(
-    cardBg: Color,
-    titleColor: Color,
-    bodyColor: Color,
-    title: String,
-    body: String
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .background(cardBg)
-            .padding(10.dp)
-    ) {
-        Text(title, style = MaterialTheme.typography.labelMedium, color = titleColor)
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(body, style = MaterialTheme.typography.bodySmall, color = bodyColor)
     }
 }
 

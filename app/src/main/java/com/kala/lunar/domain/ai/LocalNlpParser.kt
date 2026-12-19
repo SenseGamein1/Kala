@@ -33,6 +33,7 @@ object LocalNlpParser {
             lower.contains("doctor brief") || lower.contains("doctor visit") -> "DOCTOR_BRIEF"
             lower.contains("open logger") || lower.contains("full log") -> "LOGGER"
             lower.contains("profile") || lower.contains("context") && lower.contains("edit") -> "PROFILE"
+            lower.contains("ai setup") || lower.contains("api key") -> "AI_SETUP"
             else -> null
         }
         if (targetScreen != null && (lower.startsWith("open ") || lower.startsWith("show ") || lower.startsWith("go to "))) {
@@ -44,6 +45,33 @@ object LocalNlpParser {
                         targetEpochDay = todayEpochDay,
                         targetScreen = targetScreen,
                         summaryLabel = "Open ${targetScreen.lowercase().replace('_', ' ')}"
+                    )
+                ),
+                sourceLabel = "Local Intelligence"
+            )
+        }
+
+        // 1b. Future/Past Date Time-Travel intent ("what about +7 days?", "jump to 5 days ago", "show tomorrow")
+        val futureDaysMatch = Regex("""(?:in\s*\+?|\+)(\d{1,2})\s*days?""").find(lower)
+        val pastDaysMatch = Regex("""(\d{1,2})\s*days?\s*ago""").find(lower)
+        val jumpOffset: Long? = when {
+            lower.contains("tomorrow") && !lower.contains("cramp") && !lower.contains("started") -> 1L
+            futureDaysMatch != null -> futureDaysMatch.groupValues[1].toLongOrNull()?.coerceIn(1, 60)
+            pastDaysMatch != null -> -(pastDaysMatch.groupValues[1].toLongOrNull()?.coerceIn(1, 60) ?: 0L)
+            else -> null
+        }
+        if (jumpOffset != null && listOf("feel", "will", "like", "what", "jump", "show", "preview", "how", "plan").any { lower.contains(it) }) {
+            val targetDay = todayEpochDay + jumpOffset
+            val preview = CareKnowledgeEngine.buildFuturePreview(targetDay, prediction, profile, lunar)
+            val dateLabel = java.time.LocalDate.ofEpochDay(targetDay).format(java.time.format.DateTimeFormatter.ofPattern("EEE, MMM d"))
+            return AiAssistantResponse(
+                replyText = "Estimated for $dateLabel (Day ${preview.estimatedCycleDay}, ${preview.estimatedPhase.title}): ${preview.feeling.headline}. ${preview.feeling.emotionalBandwidth}",
+                proposedActions = listOf(
+                    AiProposedAction(
+                        actionType = ProposedActionType.SET_HOME_DATE,
+                        targetEpochDay = targetDay,
+                        jumpToEpochDay = targetDay,
+                        summaryLabel = "Jump Home timeline to $dateLabel"
                     )
                 ),
                 sourceLabel = "Local Intelligence"
@@ -195,6 +223,16 @@ object LocalNlpParser {
             else -> null
         }
 
+        val sleepMatch = Regex("""(\d+(?:\.\d+)?)\s*(?:hrs?|hours?)\s*(?:of\s*)?sleep|slept\s*(\d+(?:\.\d+)?)""").find(lower)
+        val sleepHours = (sleepMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+            ?: sleepMatch?.groupValues?.getOrNull(2)?.takeIf { it.isNotBlank() })
+            ?.toFloatOrNull()?.coerceIn(2f, 14f)
+
+        val waterMatch = Regex("""(\d{1,2})\s*(?:cups?|glasses?)\s*(?:of\s*)?water|drank\s*(\d{1,2})\s*(?:cups?|glasses?)""").find(lower)
+        val hydrationCups = (waterMatch?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+            ?: waterMatch?.groupValues?.getOrNull(2)?.takeIf { it.isNotBlank() })
+            ?.toIntOrNull()?.coerceIn(0, 20)
+
         val moods = mutableListOf<String>()
         if (lower.contains("irritable") || lower.contains("moody")) moods += "Sensitive"
         if (lower.contains("anxious") || lower.contains("worried")) moods += "Anxious"
@@ -204,7 +242,7 @@ object LocalNlpParser {
 
         val hasAnySignal = bleedEnded || bleedingStarted || preBleedOnly || parsedFlow != null ||
             clotCount != null || crampIntensity != null || energyLevel != null ||
-            stressLevel != null || moods.isNotEmpty()
+            stressLevel != null || sleepHours != null || hydrationCups != null || moods.isNotEmpty()
 
         if (!hasAnySignal) {
             return AiAssistantResponse(
@@ -231,6 +269,8 @@ object LocalNlpParser {
         if (clotCount != null && clotSize != null) summaryParts += "$clotCount ${clotSize.label.lowercase()} clot(s)"
         energyLevel?.let { summaryParts += "Energy: $it/5" }
         stressLevel?.let { summaryParts += "Stress: $it/5" }
+        sleepHours?.let { summaryParts += "Sleep: ${String.format("%.1f", it)}h" }
+        hydrationCups?.let { summaryParts += "Water: $it cups" }
         if (moods.isNotEmpty()) summaryParts += "Mood: ${moods.joinToString()}"
 
         val replyText = when (actionType) {
@@ -274,7 +314,10 @@ object LocalNlpParser {
             moodTags = moods,
             energyLevel = energyLevel,
             stressLevel = stressLevel,
+            sleepHours = sleepHours,
+            hydrationCups = hydrationCups,
             notesToAppend = text,
+            autoLodgeEligible = actionType == ProposedActionType.LOG_SYMPTOMS_ONLY,
             summaryLabel = summaryParts.joinToString(" • ")
         )
 

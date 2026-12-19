@@ -1,12 +1,14 @@
 package com.kala.lunar.domain.cycle
 
 import com.kala.lunar.domain.model.ContextProfile
+import com.kala.lunar.domain.model.CycleGapRow
 import com.kala.lunar.domain.model.CyclePhase
 import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
 import com.kala.lunar.domain.model.CycleVariabilitySummary
 import com.kala.lunar.domain.model.DailyLogRecord
 import com.kala.lunar.domain.model.FlowIntensity
+import com.kala.lunar.domain.model.PhaseSymptomPattern
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.max
@@ -15,6 +17,39 @@ import kotlin.math.roundToInt
 object AdaptiveCyclePredictor {
 
     private val shortMonthFormatter = DateTimeFormatter.ofPattern("MMM d")
+    private val monthOnlyFormatter = DateTimeFormatter.ofPattern("MMM")
+    private val monthYearFormatter = DateTimeFormatter.ofPattern("MMM yyyy")
+
+    /**
+     * FIGO / ACOG age-stratified typical menstrual cycle reference intervals.
+     */
+    fun clinicalNormalRangeForAge(exactAge: Int): IntRange = when {
+        exactAge <= 17 -> 21..45
+        exactAge in 18..25 -> 21..38
+        else -> 21..35
+    }
+
+    /**
+     * Weight-adjusted baseline fluid intake (33 mL/kg, rounded to 250 mL cups).
+     */
+    fun recommendedHydrationMl(weightKg: Float): Int = (weightKg.coerceIn(32f, 130f) * 33f).roundToInt().coerceIn(1400, 3600)
+
+    fun recommendedHydrationCups(weightKg: Float): Int = (recommendedHydrationMl(weightKg) / 250f).roundToInt().coerceIn(5, 14)
+
+    /**
+     * Non-judgmental energy availability & metabolic comfort cue.
+     */
+    fun energyAvailabilityNote(profile: ContextProfile): String {
+        val hMeters = (profile.heightCm.coerceIn(130, 200)) / 100f
+        val bmi = profile.weightKg.coerceIn(32f, 130f) / (hMeters * hMeters)
+        val cups = recommendedHydrationCups(profile.weightKg)
+        val ml = recommendedHydrationMl(profile.weightKg)
+        val litStr = String.format("%.1f L", ml / 1000f)
+        return when {
+            bmi < 18.5f -> "Hydration target: $cups cups (~$litStr/day). Because lower energy reserves can make HPO-axis signals more sensitive to stress, steady complex carbs, healthy fats & never skipping dinner help keep cycles steadier."
+            else -> "Hydration target: $cups cups (~$litStr/day, ~33 mL/kg). Steady protein, iron-rich warm meals & consistent sleep protect ovulation regularity."
+        }
+    }
 
     fun predict(
         cycles: List<CycleRecord>,
@@ -238,10 +273,14 @@ object AdaptiveCyclePredictor {
             .take(6)
             .map { it.key to it.value }
 
+        val clinicalRange = clinicalNormalRangeForAge(profile.exactAge)
         val rangeNote = when {
-            avgLen in 21..35 -> "Average cycle length (${avgLen}d) sits comfortably within the typical 21–35 day clinical range."
-            avgLen in 36..40 -> "Average cycle length (${avgLen}d) runs slightly long; stress, sleep, or study shifts commonly stretch the follicular phase."
-            else -> "Cycles outside 21–40 days are worth sharing gently with a clinician using the Doctor Visit Brief."
+            avgLen in clinicalRange ->
+                "Average cycle length (${avgLen}d) sits comfortably within the normal ${clinicalRange.first}–${clinicalRange.last} day range for age ${profile.exactAge}."
+            avgLen in (clinicalRange.last + 1)..42 ->
+                "Average cycle length (${avgLen}d) sits slightly above ${clinicalRange.last}d; exam stress, sleep shifts, or low energy availability commonly lengthen the follicular phase."
+            else ->
+                "Cycles outside ${clinicalRange.first}–${max(clinicalRange.last, 40)} days are worth sharing gently with a clinician using the Doctor Visit Brief."
         }
 
         return CycleVariabilitySummary(
@@ -251,8 +290,198 @@ object AdaptiveCyclePredictor {
             averageBleedDays = avgBleed,
             stressShiftDays = stressShift,
             topSymptoms = topSymptoms,
-            clinicalRangeNote = rangeNote
+            clinicalRangeNote = rangeNote,
+            clinicalMinDays = clinicalRange.first,
+            clinicalMaxDays = clinicalRange.last
         )
+    }
+
+    /**
+     * Builds human-readable cycle-by-cycle rows including automatic unlogged-gap splitting
+     * (e.g., Jul 9 – Sep 15 -> "~33–35 days each (Aug unlogged)").
+     */
+    fun buildCycleSummaryRows(
+        cycles: List<CycleRecord>,
+        prediction: CyclePrediction,
+        todayEpochDay: Long
+    ): List<CycleGapRow> {
+        val sorted = cycles.sortedBy { it.startEpochDay }.takeLast(6)
+        if (sorted.isEmpty()) return emptyList()
+        val rows = mutableListOf<CycleGapRow>()
+        val baselineLen = (if (sorted.size >= 2) {
+            val firstDiff = (sorted[1].startEpochDay - sorted[0].startEpochDay).toInt()
+            if (firstDiff in 18..50) firstDiff else prediction.expectedCycleLength
+        } else prediction.expectedCycleLength).coerceIn(21, 45)
+
+        for (i in sorted.indices) {
+            val cur = sorted[i]
+            val startDate = LocalDate.ofEpochDay(cur.startEpochDay)
+            val startLabel = startDate.format(shortMonthFormatter)
+            val next = sorted.getOrNull(i + 1)
+
+            if (next != null) {
+                val endDate = LocalDate.ofEpochDay(next.startEpochDay)
+                val endLabel = endDate.format(shortMonthFormatter)
+                val diff = (next.startEpochDay - cur.startEpochDay).toInt()
+                when {
+                    diff in 52..84 && !cur.isIntentionalSkipped -> {
+                        val lowEst = (diff / 2) - 1
+                        val highEst = (diff + 1) / 2 + 1
+                        val midDate = startDate.plusDays((diff / 2).toLong())
+                        val unloggedMonth = midDate.format(monthOnlyFormatter)
+                        rows += CycleGapRow(
+                            rangeLabel = "$startLabel – $endLabel",
+                            durationLabel = "~$lowEst–$highEst days each",
+                            badgeText = "$unloggedMonth unlogged",
+                            isGapEstimate = true
+                        )
+                    }
+                    diff > 84 && !cur.isIntentionalSkipped -> {
+                        val estCycles = max(2, (diff.toDouble() / baselineLen).roundToInt())
+                        val avgEst = (diff.toDouble() / estCycles).roundToInt()
+                        rows += CycleGapRow(
+                            rangeLabel = "$startLabel – $endLabel",
+                            durationLabel = "~${avgEst} days each",
+                            badgeText = "$estCycles unlogged",
+                            isGapEstimate = true
+                        )
+                    }
+                    else -> {
+                        val delta = diff - baselineLen
+                        val badge = when {
+                            i == 0 -> "Baseline"
+                            cur.isIntentionalSkipped -> "Skipped"
+                            delta > 0 -> "+$delta days"
+                            delta < 0 -> "$delta days"
+                            else -> "Steady"
+                        }
+                        rows += CycleGapRow(
+                            rangeLabel = "$startLabel – $endLabel",
+                            durationLabel = "$diff days",
+                            badgeText = badge,
+                            isBaseline = i == 0
+                        )
+                    }
+                }
+            } else {
+                val estEnd = LocalDate.ofEpochDay(prediction.predictedNextStartEpochDay).format(shortMonthFormatter)
+                val dayNow = ((todayEpochDay - cur.startEpochDay).toInt() + 1).coerceAtLeast(1)
+                rows += CycleGapRow(
+                    rangeLabel = "$startLabel – $estEnd",
+                    durationLabel = "Day $dayNow",
+                    badgeText = "Current",
+                    isCurrent = true
+                )
+            }
+        }
+        return rows
+    }
+
+    fun formatDateRangeSubtitle(cycles: List<CycleRecord>, todayEpochDay: Long): String {
+        val sorted = cycles.sortedBy { it.startEpochDay }.takeLast(6)
+        val firstDate = sorted.firstOrNull()?.startEpochDay?.let { LocalDate.ofEpochDay(it) }
+            ?: LocalDate.ofEpochDay(todayEpochDay).minusMonths(3)
+        val lastDate = LocalDate.ofEpochDay(todayEpochDay)
+        return if (firstDate.year == lastDate.year) {
+            "${firstDate.format(monthOnlyFormatter)} – ${lastDate.format(monthYearFormatter)}"
+        } else {
+            "${firstDate.format(monthYearFormatter)} – ${lastDate.format(monthYearFormatter)}"
+        }
+    }
+
+    /**
+     * Groups daily logs by cycle phase to surface personal rhythm patterns on Insights.
+     */
+    fun summarizePhasePatterns(
+        cycles: List<CycleRecord>,
+        logs: List<DailyLogRecord>,
+        prediction: CyclePrediction
+    ): List<PhaseSymptomPattern> {
+        if (logs.isEmpty()) return emptyList()
+        val sorted = cycles.sortedBy { it.startEpochDay }
+        val grouped = mutableMapOf<CyclePhase, MutableList<DailyLogRecord>>()
+
+        logs.forEach { log ->
+            val ownerCycle = sorted.lastOrNull { it.startEpochDay <= log.epochDay }
+            val start = ownerCycle?.startEpochDay ?: (log.epochDay - 10)
+            val expectedLen = prediction.expectedCycleLength.coerceIn(21, 45)
+            val bleedLen = prediction.expectedBleedLength.coerceIn(2, 9)
+            val ovDay = start + (expectedLen - 14).coerceIn(bleedLen + 3, expectedLen - 7)
+            val phase = phaseForEpochDay(
+                epochDay = log.epochDay,
+                activeStart = start,
+                bleedLength = bleedLen,
+                fertileStart = ovDay - 4,
+                fertileEnd = ovDay + 1,
+                actualBleedEnd = ownerCycle?.bleedEndEpochDay,
+                logsByDay = mapOf(log.epochDay to log)
+            )
+            grouped.getOrPut(phase) { mutableListOf() }.add(log)
+        }
+
+        return CyclePhase.entries.mapNotNull { phase ->
+            val entries = grouped[phase] ?: return@mapNotNull null
+            val topMood = entries.flatMap { it.moodTags }
+                .groupingBy { it }.eachCount()
+                .maxByOrNull { it.value }?.key ?: "Steady"
+            PhaseSymptomPattern(
+                phase = phase,
+                loggedDays = entries.size,
+                avgEnergy = entries.map { it.energyLevel }.average().toFloat(),
+                avgStress = entries.map { it.stressLevel }.average().toFloat(),
+                avgCramp = entries.map { it.crampIntensity }.average().toFloat(),
+                topMood = topMood
+            )
+        }
+    }
+
+    /**
+     * Resolves cycle day and phase for any past, today, or future date across ±60+ days.
+     */
+    fun resolveDayCyclePosition(
+        targetEpochDay: Long,
+        cycles: List<CycleRecord>,
+        logsByDay: Map<Long, DailyLogRecord>,
+        prediction: CyclePrediction
+    ): Pair<Int, CyclePhase> {
+        val sorted = cycles.sortedBy { it.startEpochDay }
+        val expectedLen = prediction.expectedCycleLength.coerceAtLeast(21)
+        val bleedLen = prediction.expectedBleedLength.coerceIn(2, 9)
+        val pastCycle = sorted.lastOrNull { it.startEpochDay <= targetEpochDay }
+
+        if (pastCycle != null) {
+            val nextStart = sorted.firstOrNull { it.startEpochDay > pastCycle.startEpochDay }?.startEpochDay
+            val spanLen = if (nextStart != null && targetEpochDay < nextStart) {
+                (nextStart - pastCycle.startEpochDay).toInt().coerceIn(21, 55)
+            } else expectedLen
+            val rawDiff = (targetEpochDay - pastCycle.startEpochDay).toInt()
+            if (nextStart != null || rawDiff < expectedLen) {
+                val cDay = (rawDiff + 1).coerceAtLeast(1)
+                val ovStart = pastCycle.startEpochDay + (spanLen - 14).coerceIn(bleedLen + 3, spanLen - 7)
+                val phase = phaseForEpochDay(
+                    epochDay = targetEpochDay,
+                    activeStart = pastCycle.startEpochDay,
+                    bleedLength = bleedLen,
+                    fertileStart = ovStart - 4,
+                    fertileEnd = ovStart + 1,
+                    actualBleedEnd = pastCycle.bleedEndEpochDay,
+                    logsByDay = logsByDay
+                )
+                return cDay to phase
+            }
+        }
+
+        val activeStart = prediction.activeCycleStartEpochDay ?: targetEpochDay
+        val rawOffset = (targetEpochDay - activeStart).toInt()
+        val cycleDay = ((rawOffset % expectedLen) + expectedLen) % expectedLen + 1
+        val ovDay = (expectedLen - 14).coerceIn(bleedLen + 3, expectedLen - 7)
+        val phase = when {
+            cycleDay <= bleedLen -> CyclePhase.MENSTRUAL
+            cycleDay < ovDay - 4 -> CyclePhase.FOLLICULAR
+            cycleDay <= ovDay + 1 -> CyclePhase.OVULATORY
+            else -> CyclePhase.LUTEAL
+        }
+        return cycleDay to phase
     }
 
     private fun computeIqr(intervals: List<Int>, lengthensUnderStress: Boolean, exactAge: Int): Int {

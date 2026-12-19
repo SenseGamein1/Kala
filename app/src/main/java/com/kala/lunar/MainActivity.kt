@@ -107,11 +107,16 @@ class MainActivity : FragmentActivity() {
         val debugOpenShare = if (BuildConfig.DEBUG) intent?.getBooleanExtra("open_share", false) == true else false
 
         setContent {
-            KalaTheme {
+            val viewModel: KalaViewModel = hiltViewModel()
+            val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+            val themeMode = uiState.dashboard?.settings?.themeMode
+                ?: com.kala.lunar.data.preferences.AppThemeMode.COSMIC_VELVET
+            KalaTheme(themeMode = themeMode) {
                 KalaAppRoot(
                     debugSeed = debugSeed,
                     debugStartTab = debugTab,
                     debugOpenShare = debugOpenShare,
+                    viewModel = viewModel,
                     onFlagSecureChanged = { secure ->
                         if (secure) {
                             window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -158,7 +163,7 @@ private fun KalaAppRoot(
     debugOpenShare: Boolean,
     onFlagSecureChanged: (Boolean) -> Unit,
     onPromptBiometric: (() -> Unit) -> Unit,
-    viewModel: KalaViewModel = hiltViewModel()
+    viewModel: KalaViewModel
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -281,7 +286,7 @@ private fun KalaAppRoot(
                             .clip(RoundedCornerShape(28.dp))
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color(0xFF17112D), Color(0xFF0C0919))
+                                    listOf(KalaColors.NavTop, KalaColors.NavBottom)
                                 )
                             )
                             .border(0.8.dp, KalaColors.IndigoBorder, RoundedCornerShape(28.dp))
@@ -341,8 +346,11 @@ private fun KalaAppRoot(
                             isAiThinking = uiState.isAiThinking,
                             isRefreshingWisdom = uiState.isRefreshingWisdom,
                             aiResponse = uiState.aiResponse,
+                            autoLodgedUndoLabel = uiState.autoLodgedUndoLabel,
                             previewEpochDay = uiState.previewEpochDay,
                             onSelectPreviewDate = viewModel::selectPreviewEpochDay,
+                            onUndoAutoLodge = viewModel::undoAutoLodgedAction,
+                            onDismissAutoLodge = viewModel::dismissAutoLodgedBanner,
                             onAiQueryChange = viewModel::updateAiQuery,
                             onAiSubmit = viewModel::submitAiQuery,
                             onConfirmAiActions = viewModel::confirmAiActions,
@@ -352,7 +360,7 @@ private fun KalaAppRoot(
                             onRefreshWisdom = viewModel::refreshDailyWisdom,
                             onIncrementHydration = viewModel::incrementTodayHydration,
                             onOpenCheckInMessages = { viewModel.toggleCheckInMessages(true) },
-                            onOpenQuickLog = { viewModel.openLogger(dash.todayEpochDay) },
+                            onOpenQuickLog = { day -> viewModel.openLogger(day) },
                             onOpenBreathing = { viewModel.toggleBreathingOrb(true) },
                             onOpenShareStudio = { viewModel.toggleShareStudio(true) },
                             onOpenProfileSheet = { viewModel.toggleProfileSheet(true) },
@@ -380,6 +388,8 @@ private fun KalaAppRoot(
                             onOpenGuide = { viewModel.toggleGuideOnboarding(true) },
                             onOpenAiWizard = { viewModel.toggleAiWizard(true) },
                             onSwitchAppIconStyle = viewModel::switchAppIconStyle,
+                            onSwitchThemeMode = viewModel::setThemeMode,
+                            onToggleAutoLodge = viewModel::setAutoLodgeAiLogs,
                             onUpdateNotifications = viewModel::updateNotifications,
                             onToggleBiometric = viewModel::setBiometricLock,
                             onSetPin = viewModel::setPin,
@@ -426,6 +436,7 @@ private fun KalaAppRoot(
                 onMarkPreBleedOnly = viewModel::markPreBleedOnly,
                 onQuickSaveLog = viewModel::saveDailyLog,
                 onOpenFullLogger = viewModel::openLogger,
+                onJumpHomeHere = viewModel::jumpHomeToDate,
                 onDismiss = viewModel::closeInspector
             )
         }
@@ -447,6 +458,8 @@ private fun KalaAppRoot(
             ShareSummaryStudioSheet(
                 dashboard = dash,
                 options = uiState.summaryOptions,
+                isPolishing = uiState.isPolishingShare,
+                onPolishWithAi = viewModel::polishShareSummaryWithAi,
                 onUpdateOptions = viewModel::updateSummaryOptions,
                 onSharePng = viewModel::shareSummaryPng,
                 onSavePng = viewModel::saveSummaryPngToGallery,
@@ -467,10 +480,17 @@ private fun KalaAppRoot(
 
         if (uiState.showGuideOnboarding) {
             WelcomeGuideAndContextSheet(
-                initialProfile = dash.profile,
+                dashboard = dash,
+                isMandatory = !dash.settings.onboardingCompleted,
                 isAnalyzing = uiState.isAnalyzingContext,
+                isFetchingModels = uiState.isFetchingModels,
+                liveModels = uiState.liveModels,
+                testResult = uiState.aiTestResult,
+                resolvedModelId = uiState.resolvedAiModelId,
+                onFetchModels = viewModel::fetchLiveModels,
+                onTestConnection = viewModel::testAiConnection,
+                onSaveAiSettings = viewModel::saveAiSettings,
                 onAnalyzeStory = viewModel::analyzeAndSaveContextStory,
-                onOpenAiWizard = { viewModel.toggleAiWizard(true) },
                 onComplete = viewModel::completeOnboardingWithProfile,
                 onDismiss = { viewModel.toggleGuideOnboarding(false) }
             )
@@ -487,6 +507,10 @@ private fun KalaAppRoot(
             AiSetupWizardSheet(
                 dashboard = dash,
                 testResult = uiState.aiTestResult,
+                resolvedModelId = uiState.resolvedAiModelId,
+                isFetchingModels = uiState.isFetchingModels,
+                liveModels = uiState.liveModels,
+                onFetchModels = viewModel::fetchLiveModels,
                 onTestConnection = viewModel::testAiConnection,
                 onSave = viewModel::saveAiSettings,
                 onDismiss = { viewModel.toggleAiWizard(false) }

@@ -8,9 +8,9 @@ Use the guides below only if you want optional cloud AI enhancements or automati
 
 ## Option 1: Direct APK Install (Zero Setup, 20 Seconds)
 
-1. Download `kala-v1.0.0-release.apk` from the [GitHub Releases](../../releases) page.
+1. Download `kala-v2.0.0-release.apk` from the [GitHub Releases](../../releases) page.
 2. Open the APK on your Android 8.0+ phone and confirm installation.
-3. Open **Kalā**, tap **Tune (top-right)** → **Her Rhythm & World Profile**, choose **Self Mode** or **Companion Mode**, select your city, and start logging.
+3. On first launch, follow the guided 3-step setup: link a free AI key (or choose the offline local engine), enter mandatory age/weight/cycle/bleed/Day 1 details, and describe your daily context so Kalā calibrates accurately from Day 1.
 
 ---
 
@@ -22,9 +22,9 @@ Kalā supports **Bring Your Own Key (BYOK)** for **Google Gemini**, **OpenAI (Ch
    - **Google Gemini (Free Tier):** [Google AI Studio](https://aistudio.google.com/apikey) → **Create API key**
    - **OpenAI (ChatGPT):** [OpenAI Platform](https://platform.openai.com/api-keys) → **Create new secret key**
    - **OpenRouter:** [OpenRouter Keys](https://openrouter.ai/keys)
-2. Open **Kalā** → tap **Vault** (bottom-right) → **AI Engine (Gemini / ChatGPT / OpenRouter)**.
-3. Choose your provider from the dropdown, paste your API key, and pick a preset or custom model ID (`gemini-2.5-flash`, `gpt-4o-mini`, etc.).
-4. Tap **Test Connection** to verify the `✓ Connected` badge, then tap **Save AI Configuration**.
+2. Open **Kalā** → tap **Vault** (bottom-right) → **AI Engine (Gemini / OpenAI / OpenRouter)** (or configure during Step 1 of first-launch setup).
+3. Choose your provider from the dropdown, paste your API key, and keep the recommended model (`gemini-3.5-flash-lite` via stateless Interactions API, or `gpt-6-luna` on OpenAI)—or tap the **refresh icon** beside the model selector to **Fetch Live Models** directly from your account.
+4. Tap **Test Connection** to verify the `✓ Connected` badge (retired models auto-upgrade cleanly on 404), then tap **Save AI Configuration**.
 
 > If you are ever offline or hit a rate limit, Kalā automatically falls back to its local offline intelligence engine without any error popups.
 

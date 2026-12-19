@@ -65,6 +65,9 @@ fun AiCommandDock(
     isThinking: Boolean,
     cloudAiEnabled: Boolean,
     response: AiAssistantResponse?,
+    autoLodgedUndoLabel: String? = null,
+    onUndoAutoLodge: () -> Unit = {},
+    onDismissAutoLodge: () -> Unit = {},
     onQueryChange: (String) -> Unit,
     onSubmit: (String) -> Unit,
     onConfirmActions: (List<AiProposedAction>) -> Unit,
@@ -197,6 +200,40 @@ fun AiCommandDock(
             }
         }
 
+        AnimatedVisibility(visible = !autoLodgedUndoLabel.isNullOrBlank()) {
+            autoLodgedUndoLabel?.let { lbl ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(KalaColors.PhaseOvulatory.copy(alpha = 0.14f))
+                        .border(0.8.dp, KalaColors.PhaseOvulatory.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = lbl,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = KalaColors.StarlightIvory,
+                        maxLines = 2,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = onUndoAutoLodge) {
+                        Text("Undo", color = KalaColors.RoseGold, maxLines = 1, softWrap = false)
+                    }
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Dismiss",
+                        tint = KalaColors.LavenderMuted,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clickable(onClick = onDismissAutoLodge)
+                    )
+                }
+            }
+        }
+
         AnimatedVisibility(visible = response != null) {
             response?.let { resp ->
                 Spacer(modifier = Modifier.height(10.dp))
@@ -287,16 +324,16 @@ private fun ActionConfirmCard(
             }
             Spacer(modifier = Modifier.height(10.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = onConfirm,
-                    colors = ButtonDefaults.buttonColors(containerColor = KalaColors.PhaseOvulatory),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Icon(Icons.Rounded.Check, contentDescription = null, tint = KalaColors.ObsidianBg, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text("Confirm", color = KalaColors.ObsidianBg)
-                }
+                    Button(
+                        onClick = onConfirm,
+                        colors = ButtonDefaults.buttonColors(containerColor = KalaColors.PhaseOvulatory),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, tint = KalaColors.OnAccent, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Confirm", color = KalaColors.OnAccent, maxLines = 1, softWrap = false)
+                    }
                 OutlinedButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(12.dp)
@@ -341,23 +378,24 @@ fun AiChatDrawerSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Kalā AI Companion", style = MaterialTheme.typography.headlineSmall)
                     Text(
-                        if (cloudAiEnabled) "Gemini Cloud AI + App Control Active" else "Local Engine Active (Connect Gemini for full chat)",
+                        if (cloudAiEnabled) "Cloud AI + Full App Control Active" else "Local Engine Active (link Gemini/ChatGPT for full AI)",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (cloudAiEnabled) KalaColors.PhaseOvulatory else KalaColors.RoseGold
+                        color = if (cloudAiEnabled) KalaColors.PhaseOvulatory else KalaColors.RoseGold,
+                        maxLines = 1
                     )
                 }
-                Row {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     if (!cloudAiEnabled) {
                         TextButton(onClick = onOpenAiSetup) {
-                            Text("Connect AI", color = KalaColors.RoseGold)
+                            Text("Connect AI", color = KalaColors.RoseGold, maxLines = 1, softWrap = false)
                         }
                     }
                     if (history.isNotEmpty()) {
                         TextButton(onClick = onClearChat) {
-                            Text("Clear", color = KalaColors.LavenderMuted)
+                            Text("Clear", color = KalaColors.LavenderMuted, maxLines = 1, softWrap = false)
                         }
                     }
                 }

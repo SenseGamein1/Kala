@@ -87,4 +87,46 @@ class AdaptiveCyclePredictorTest {
         assertEquals(28, pred.currentCycleDay)
         assertEquals(CyclePhase.LUTEAL, pred.activePhase)
     }
+
+    @Test
+    fun `age-stratified clinical ranges match FIGO ACOG guidelines`() {
+        assertEquals(21..45, AdaptiveCyclePredictor.clinicalNormalRangeForAge(16))
+        assertEquals(21..38, AdaptiveCyclePredictor.clinicalNormalRangeForAge(18))
+        assertEquals(21..38, AdaptiveCyclePredictor.clinicalNormalRangeForAge(23))
+        assertEquals(21..35, AdaptiveCyclePredictor.clinicalNormalRangeForAge(29))
+    }
+
+    @Test
+    fun `unlogged August gap splits into readable estimated cycles`() {
+        val c1 = LocalDate.of(2026, 5, 1).toEpochDay()
+        val c2 = LocalDate.of(2026, 5, 30).toEpochDay() // 29d baseline
+        val c3 = LocalDate.of(2026, 7, 9).toEpochDay()  // 40d (+11d)
+        val c4 = LocalDate.of(2026, 9, 15).toEpochDay() // 68d unlogged Aug
+        val c5 = LocalDate.of(2026, 10, 18).toEpochDay()// 33d
+        val today = LocalDate.of(2026, 11, 21).toEpochDay()
+        val cycles = listOf(
+            CycleRecord(id = 1, startEpochDay = c1),
+            CycleRecord(id = 2, startEpochDay = c2),
+            CycleRecord(id = 3, startEpochDay = c3),
+            CycleRecord(id = 4, startEpochDay = c4),
+            CycleRecord(id = 5, startEpochDay = c5)
+        )
+        val pred = AdaptiveCyclePredictor.predict(cycles, emptyList(), profile, today)
+        val rows = AdaptiveCyclePredictor.buildCycleSummaryRows(cycles, pred, today)
+        assertEquals(5, rows.size)
+        assertTrue(rows[0].isBaseline)
+        assertEquals("+11 days", rows[1].badgeText)
+        assertTrue(rows[2].isGapEstimate)
+        assertTrue(rows[2].badgeText.contains("Aug unlogged"))
+        assertTrue(rows[2].durationLabel.contains("33–35") || rows[2].durationLabel.contains("35"))
+        assertTrue(rows[4].isCurrent)
+    }
+
+    @Test
+    fun `weight-adjusted hydration target scales accurately`() {
+        assertEquals(1716, AdaptiveCyclePredictor.recommendedHydrationMl(52f))
+        assertEquals(7, AdaptiveCyclePredictor.recommendedHydrationCups(52f))
+        assertEquals(2310, AdaptiveCyclePredictor.recommendedHydrationMl(70f))
+        assertEquals(9, AdaptiveCyclePredictor.recommendedHydrationCups(70f))
+    }
 }

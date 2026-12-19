@@ -81,6 +81,8 @@ data class ContextProfile(
     val baselineCycleLength: Int = 29,
     val baselineBleedLength: Int = 5,
     val exactAge: Int = 21,
+    val weightKg: Float = 55f,
+    val heightCm: Int = 160,
     val ageRange: String = "21",
     val lengthensUnderStress: Boolean = true,
     val lifestyleNotes: String = "Focused study/work schedule, long indoor hours",
@@ -135,5 +137,42 @@ data class CycleVariabilitySummary(
     val averageBleedDays: Int,
     val stressShiftDays: Int,
     val topSymptoms: List<Pair<String, Int>>,
-    val clinicalRangeNote: String
+    val clinicalRangeNote: String,
+    val clinicalMinDays: Int = 21,
+    val clinicalMaxDays: Int = 35
+)
+
+@Immutable
+data class PhaseSymptomPattern(
+    val phase: CyclePhase,
+    val loggedDays: Int,
+    val avgEnergy: Float,
+    val avgStress: Float,
+    val avgCramp: Float,
+    val topMood: String
+)
+
+@Immutable
+@Serializable
+data class CycleGapRow(
+    val rangeLabel: String,
+    val durationLabel: String,
+    val badgeText: String = "",
+    val isGapEstimate: Boolean = false,
+    val isCurrent: Boolean = false,
+    val isBaseline: Boolean = false
+)
+
+@Immutable
+@Serializable
+data class ShareSummaryAnalysis(
+    val title: String = "Cycle Summary",
+    val dateRangeSubtitle: String = "",
+    val cycleRows: List<CycleGapRow> = emptyList(),
+    val whyNormalTitle: String = "Why It Is Normal",
+    val whyNormalBullets: List<String> = emptyList(),
+    val homeHelpTitle: String = "What Helps at Home",
+    val homeHelpBullets: List<String> = emptyList(),
+    val sourceLabel: String = "Local Clinical Analyzer",
+    val isAiGenerated: Boolean = false
 )

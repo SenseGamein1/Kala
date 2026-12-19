@@ -11,6 +11,7 @@ import com.kala.lunar.data.export.SummaryBundleData
 import com.kala.lunar.data.export.SummaryExportOptions
 import com.kala.lunar.data.export.SummaryExportRenderer
 import com.kala.lunar.data.preferences.AppIconStyle
+import com.kala.lunar.data.preferences.AppThemeMode
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
 import com.kala.lunar.data.repository.KalaRepository
 import com.kala.lunar.domain.model.AiAssistantResponse
@@ -42,6 +43,11 @@ data class KalaUiState(
     val showAiChatDrawer: Boolean = false,
     val isRefreshingWisdom: Boolean = false,
     val isAnalyzingContext: Boolean = false,
+    val isPolishingShare: Boolean = false,
+    val isFetchingModels: Boolean = false,
+    val liveModels: List<String> = emptyList(),
+    val resolvedAiModelId: String? = null,
+    val autoLodgedUndoLabel: String? = null,
     val previewEpochDay: Long? = null,
     val inspectorEpochDay: Long? = null,
     val loggerEpochDay: Long? = null,
@@ -73,6 +79,11 @@ private data class ModalState(
     val showAiChatDrawer: Boolean = false,
     val isRefreshingWisdom: Boolean = false,
     val isAnalyzingContext: Boolean = false,
+    val isPolishingShare: Boolean = false,
+    val isFetchingModels: Boolean = false,
+    val liveModels: List<String> = emptyList(),
+    val resolvedAiModelId: String? = null,
+    val autoLodgedUndoLabel: String? = null,
     val previewEpochDay: Long? = null,
     val inspectorEpochDay: Long? = null,
     val loggerEpochDay: Long? = null,
@@ -98,6 +109,7 @@ class KalaViewModel @Inject constructor(
     private val modalState = MutableStateFlow(ModalState())
     private val _events = MutableSharedFlow<KalaUiEvent>()
     val events = _events.asSharedFlow()
+    private var lastAutoLodgedBackup: List<Pair<Long, DailyLogRecord?>> = emptyList()
 
     val uiState: StateFlow<KalaUiState> = combine(
         repository.dashboardFlow,
@@ -114,6 +126,11 @@ class KalaViewModel @Inject constructor(
             showAiChatDrawer = m.showAiChatDrawer,
             isRefreshingWisdom = m.isRefreshingWisdom,
             isAnalyzingContext = m.isAnalyzingContext,
+            isPolishingShare = m.isPolishingShare,
+            isFetchingModels = m.isFetchingModels,
+            liveModels = m.liveModels,
+            resolvedAiModelId = m.resolvedAiModelId,
+            autoLodgedUndoLabel = m.autoLodgedUndoLabel,
             previewEpochDay = m.previewEpochDay,
             inspectorEpochDay = m.inspectorEpochDay,
             loggerEpochDay = m.loggerEpochDay,
@@ -164,30 +181,82 @@ class KalaViewModel @Inject constructor(
         }
         viewModelScope.launch {
             val resp = repository.askAssistant(clean, priorHistory, dash)
+            // Auto-lodge unambiguous symptom/mood/sleep/hydration logs when enabled, keeping an Undo snapshot!
+            val autoEligible = dash.settings.autoLodgeAiLogs &&
+                resp.proposedActions.isNotEmpty() &&
+                resp.proposedActions.all { it.autoLodgeEligible }
+            var remainingActions = resp.proposedActions
+            var undoLabel: String? = null
+            if (autoEligible) {
+                lastAutoLodgedBackup = resp.proposedActions.map { act ->
+                    act.targetEpochDay to repository.getDailyLogOnce(act.targetEpochDay)
+                }
+                repository.applyAiProposedActions(resp.proposedActions)
+                undoLabel = "Logged: ${resp.proposedActions.joinToString(", ") { it.summaryLabel }}"
+                remainingActions = emptyList()
+            }
+            // Jump Home timeline immediately if query asked about a specific future/past date
+            val jumpAction = resp.proposedActions.firstOrNull { it.actionType == ProposedActionType.SET_HOME_DATE }
+            if (jumpAction?.jumpToEpochDay != null) {
+                val targetDay = jumpAction.jumpToEpochDay
+                modalState.update {
+                    it.copy(previewEpochDay = if (targetDay == dash.todayEpochDay) null else targetDay)
+                }
+                remainingActions = remainingActions.filterNot { it.actionType == ProposedActionType.SET_HOME_DATE }
+            }
+            val finalResp = resp.copy(proposedActions = remainingActions)
             val botTurn = AiChatTurn(
                 id = System.nanoTime(),
                 isUser = false,
-                text = resp.replyText,
-                sourceLabel = resp.sourceLabel,
-                proposedActions = resp.proposedActions
+                text = finalResp.replyText,
+                sourceLabel = finalResp.sourceLabel,
+                proposedActions = finalResp.proposedActions
             )
             modalState.update {
                 it.copy(
                     isAiThinking = false,
-                    aiResponse = resp,
+                    aiResponse = finalResp,
+                    autoLodgedUndoLabel = undoLabel ?: it.autoLodgedUndoLabel,
                     aiChatHistory = it.aiChatHistory + botTurn
                 )
             }
         }
     }
 
+    fun undoAutoLodgedAction() {
+        val backup = lastAutoLodgedBackup
+        if (backup.isEmpty()) return
+        lastAutoLodgedBackup = emptyList()
+        viewModelScope.launch {
+            backup.forEach { (epochDay, prior) ->
+                repository.restoreDailyLogSnapshot(epochDay, prior)
+            }
+            modalState.update { it.copy(autoLodgedUndoLabel = null) }
+            _events.emit(KalaUiEvent.ShowMessage("Undid automatic log entry"))
+        }
+    }
+
+    fun dismissAutoLodgedBanner() {
+        modalState.update { it.copy(autoLodgedUndoLabel = null) }
+    }
+
     fun confirmAiActions(actions: List<AiProposedAction>) {
         if (actions.isEmpty()) return
+        val dash = uiState.value.dashboard
         viewModelScope.launch {
             val openAction = actions.firstOrNull { it.actionType == ProposedActionType.OPEN_SCREEN }
-            val dataActions = actions.filter { it.actionType != ProposedActionType.OPEN_SCREEN }
+            val jumpAction = actions.firstOrNull { it.actionType == ProposedActionType.SET_HOME_DATE }
+            val dataActions = actions.filter {
+                it.actionType != ProposedActionType.OPEN_SCREEN && it.actionType != ProposedActionType.SET_HOME_DATE
+            }
             if (dataActions.isNotEmpty()) {
                 repository.applyAiProposedActions(dataActions)
+            }
+            if (jumpAction?.jumpToEpochDay != null && dash != null) {
+                modalState.update {
+                    it.copy(previewEpochDay = if (jumpAction.jumpToEpochDay == dash.todayEpochDay) null else jumpAction.jumpToEpochDay)
+                }
+                _events.emit(KalaUiEvent.SwitchTab(KalaTab.HOME))
             }
             modalState.update {
                 it.copy(
@@ -208,7 +277,7 @@ class KalaViewModel @Inject constructor(
                     "PROFILE" -> toggleProfileSheet(true)
                     "AI_SETUP" -> toggleAiWizard(true)
                 }
-            } else {
+            } else if (dataActions.isNotEmpty()) {
                 _events.emit(KalaUiEvent.ShowMessage("Applied ${dataActions.size} update(s) & recalculated predictions"))
             }
         }
@@ -324,12 +393,28 @@ class KalaViewModel @Inject constructor(
         }
     }
 
-    fun completeOnboardingWithProfile(profile: ContextProfile) {
+    fun completeOnboardingWithProfile(profile: ContextProfile, lastPeriodStartEpochDay: Long? = null) {
         viewModelScope.launch {
             repository.saveProfile(profile)
+            if (lastPeriodStartEpochDay != null) {
+                repository.markDayOne(lastPeriodStartEpochDay)
+            }
             repository.setOnboardingCompleted(true)
             modalState.update { it.copy(showGuideOnboarding = false) }
             _events.emit(KalaUiEvent.ShowMessage("Welcome to Kalā — profile & predictions calibrated"))
+        }
+    }
+
+    fun jumpHomeToDate(epochDay: Long) {
+        val today = uiState.value.dashboard?.todayEpochDay ?: epochDay
+        modalState.update {
+            it.copy(
+                inspectorEpochDay = null,
+                previewEpochDay = if (epochDay == today) null else epochDay
+            )
+        }
+        viewModelScope.launch {
+            _events.emit(KalaUiEvent.SwitchTab(KalaTab.HOME))
         }
     }
 
@@ -354,19 +439,71 @@ class KalaViewModel @Inject constructor(
         }
     }
 
+    fun fetchLiveModels(provider: AiProvider, key: String, customBaseUrl: String = "") {
+        modalState.update { it.copy(isFetchingModels = true, aiTestResult = "Fetching live models...") }
+        viewModelScope.launch {
+            val res = repository.fetchAvailableModels(provider, key, customBaseUrl)
+            modalState.update {
+                res.fold(
+                    onSuccess = { models ->
+                        it.copy(
+                            isFetchingModels = false,
+                            liveModels = models,
+                            aiTestResult = "✓ Found ${models.size} live models"
+                        )
+                    },
+                    onFailure = { err ->
+                        it.copy(
+                            isFetchingModels = false,
+                            aiTestResult = "Failed: ${err.message}"
+                        )
+                    }
+                )
+            }
+        }
+    }
+
     fun testAiConnection(provider: AiProvider, key: String, modelId: String, customBaseUrl: String = "") {
-        modalState.update { it.copy(aiTestResult = "Testing connection...") }
+        modalState.update { it.copy(aiTestResult = "Testing connection...", resolvedAiModelId = null) }
         viewModelScope.launch {
             val res = repository.testCloudAiConnection(provider, key, modelId, customBaseUrl)
             modalState.update {
                 it.copy(
                     aiTestResult = res.fold(
-                        onSuccess = { msg -> "✓ $msg" },
+                        onSuccess = { r -> "✓ ${r.message}" },
                         onFailure = { err -> "Failed: ${err.message}" }
-                    )
+                    ),
+                    resolvedAiModelId = res.getOrNull()?.resolvedModelId
                 )
             }
         }
+    }
+
+    fun polishShareSummaryWithAi() {
+        val dash = uiState.value.dashboard ?: return
+        modalState.update { it.copy(isPolishingShare = true) }
+        viewModelScope.launch {
+            val result = repository.generateAndCacheShareAnalysis(dash)
+            modalState.update { it.copy(isPolishingShare = false) }
+            _events.emit(
+                KalaUiEvent.ShowMessage(
+                    if (result.isAiGenerated) "Summary polished with ${result.sourceLabel}"
+                    else "Refreshed with Local Clinical Analyzer"
+                )
+            )
+        }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { repository.setThemeMode(mode) }
+    }
+
+    fun setAutoLodgeAiLogs(enabled: Boolean) {
+        viewModelScope.launch { repository.setAutoLodgeAiLogs(enabled) }
+    }
+
+    fun clearAiTestResult() {
+        modalState.update { it.copy(aiTestResult = null, resolvedAiModelId = null, liveModels = emptyList()) }
     }
 
     fun saveAiSettings(
@@ -508,6 +645,7 @@ class KalaViewModel @Inject constructor(
     private fun KalaDashboardSnapshot.toSummaryBundle() = SummaryBundleData(
         prediction = prediction,
         variability = variability,
+        analysis = shareAnalysis,
         lunar = lunarToday,
         chandraKala = chandraKalaToday,
         profile = profile,

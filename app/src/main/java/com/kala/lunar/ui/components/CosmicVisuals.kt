@@ -89,12 +89,16 @@ private val sparkleStars = listOf(
 
 @Composable
 fun CosmicBackdrop(modifier: Modifier = Modifier) {
+    val isDark = KalaColors.isDark
+    val bgTop = KalaColors.ObsidianBg
+    val bgMid = KalaColors.BgMid
+    val bgBot = KalaColors.BgBot
     val skyAnim = rememberInfiniteTransition(label = "stardust_sky")
     val twinkleA by skyAnim.animateFloat(
         initialValue = 0.28f,
         targetValue = 0.85f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "twinkle_a"
@@ -103,32 +107,32 @@ fun CosmicBackdrop(modifier: Modifier = Modifier) {
         initialValue = 0.82f,
         targetValue = 0.25f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4200, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 4400, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "twinkle_b"
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Static deep-space nebula & atmospheric wash (single GPU-cached pass, zero offscreen layers)
+        // Static atmospheric wash (single GPU-cached pass, zero offscreen layers)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithCache {
-                    val bgBrush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFF070510),
-                            Color(0xFF0E091E),
-                            Color(0xFF090714)
-                        )
-                    )
+                    val bgBrush = Brush.verticalGradient(colors = listOf(bgTop, bgMid, bgBot))
                     val upperNebula = Brush.radialGradient(
-                        colors = listOf(Color(0x30362268), Color.Transparent),
+                        colors = listOf(
+                            if (isDark) Color(0x30362268) else Color(0x33FFFFFF),
+                            Color.Transparent
+                        ),
                         center = Offset(size.width * 0.5f, size.height * 0.24f),
                         radius = size.width * 0.95f
                     )
                     val warmDust = Brush.radialGradient(
-                        colors = listOf(Color(0x1AE9B2A8), Color.Transparent),
+                        colors = listOf(
+                            if (isDark) Color(0x1AE9B2A8) else Color(0x28F6D5E5),
+                            Color.Transparent
+                        ),
                         center = Offset(size.width * 0.82f, size.height * 0.14f),
                         radius = size.width * 0.65f
                     )
@@ -140,33 +144,34 @@ fun CosmicBackdrop(modifier: Modifier = Modifier) {
                 }
         )
 
-        // Single lightweight star canvas (draws ~24 tiny points directly without full-screen alpha RenderNode layers!)
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val a1 = twinkleA * 0.55f
-            val a2 = twinkleB * 0.50f
-            starGroupA.forEachIndexed { idx, (nx, ny) ->
-                val r = if (idx % 3 == 0) 2.2f else 1.4f
-                drawCircle(
-                    color = KalaColors.StarlightIvory.copy(alpha = a1),
-                    radius = r,
-                    center = Offset(size.width * nx, size.height * ny)
-                )
-            }
-            sparkleStars.forEach { (nx, ny) ->
-                val cx = size.width * nx
-                val cy = size.height * ny
-                val len = 5.dp.toPx()
-                val c = KalaColors.RoseGold.copy(alpha = a1)
-                drawLine(color = c, start = Offset(cx - len, cy), end = Offset(cx + len, cy), strokeWidth = 1.dp.toPx())
-                drawLine(color = c, start = Offset(cx, cy - len), end = Offset(cx, cy + len), strokeWidth = 1.dp.toPx())
-            }
-            starGroupB.forEachIndexed { idx, (nx, ny) ->
-                val r = if (idx % 4 == 0) 2.0f else 1.2f
-                drawCircle(
-                    color = KalaColors.LavenderMuted.copy(alpha = a2),
-                    radius = r,
-                    center = Offset(size.width * nx, size.height * ny)
-                )
+        if (isDark) {
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val a1 = twinkleA * 0.55f
+                val a2 = twinkleB * 0.50f
+                starGroupA.forEachIndexed { idx, (nx, ny) ->
+                    val r = if (idx % 3 == 0) 2.2f else 1.4f
+                    drawCircle(
+                        color = KalaColors.StarlightIvory.copy(alpha = a1),
+                        radius = r,
+                        center = Offset(size.width * nx, size.height * ny)
+                    )
+                }
+                sparkleStars.forEach { (nx, ny) ->
+                    val cx = size.width * nx
+                    val cy = size.height * ny
+                    val len = 5.dp.toPx()
+                    val c = KalaColors.RoseGold.copy(alpha = a1)
+                    drawLine(color = c, start = Offset(cx - len, cy), end = Offset(cx + len, cy), strokeWidth = 1.dp.toPx())
+                    drawLine(color = c, start = Offset(cx, cy - len), end = Offset(cx, cy + len), strokeWidth = 1.dp.toPx())
+                }
+                starGroupB.forEachIndexed { idx, (nx, ny) ->
+                    val r = if (idx % 4 == 0) 2.0f else 1.2f
+                    drawCircle(
+                        color = KalaColors.LavenderMuted.copy(alpha = a2),
+                        radius = r,
+                        center = Offset(size.width * nx, size.height * ny)
+                    )
+                }
             }
         }
     }
@@ -417,7 +422,7 @@ fun HeroLunarOrb(
                     }
             )
 
-            // 4. Inner Velvet Celestial Medallion
+            // 4. Inner Celestial Medallion
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -426,7 +431,7 @@ fun HeroLunarOrb(
                     .clip(CircleShape)
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0xE816102B), Color(0xF00B0818))
+                            colors = listOf(KalaColors.HeroGlassTop, KalaColors.HeroGlassBot)
                         )
                     )
                     .clickable(
@@ -436,16 +441,21 @@ fun HeroLunarOrb(
                     )
                     .padding(12.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(horizontal = 6.dp)
+                ) {
                     MoonPhaseDisk(
                         phaseFraction = lunar.phaseFraction,
-                        size = 18.dp,
+                        size = 13.dp,
                         litColor = KalaColors.RoseGold
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text(
                         text = "${lunar.illuminationPercent}% • ${lunar.tithiName.replace(" Paksha", "")}",
-                        style = MaterialTheme.typography.bodySmall,
+                        fontSize = 10.sp,
+                        maxLines = 1,
                         color = KalaColors.LavenderMuted
                     )
                 }

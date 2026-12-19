@@ -121,4 +121,68 @@ class LocalNlpParserTest {
         assertTrue(preview.actions.isNotEmpty())
         assertTrue(preview.feeling.headline.isNotBlank())
     }
+
+    @Test
+    fun `time-travel query produces SET_HOME_DATE action and symptom log sets autoLodgeEligible`() {
+        val jumpResp = LocalNlpParser.parseAndRespond(
+            query = "How will she feel in +5 days?",
+            todayEpochDay = today,
+            prediction = pred,
+            todayLog = null,
+            profile = profile,
+            lunar = lunar
+        )
+        assertEquals(ProposedActionType.SET_HOME_DATE, jumpResp.proposedAction?.actionType)
+        assertEquals(today + 5, jumpResp.proposedAction?.jumpToEpochDay)
+
+        val logResp = LocalNlpParser.parseAndRespond(
+            query = "Slept 7.5 hours and drank 6 cups of water today",
+            todayEpochDay = today,
+            prediction = pred,
+            todayLog = null,
+            profile = profile,
+            lunar = lunar
+        )
+        assertTrue(logResp.proposedAction?.autoLodgeEligible == true)
+        assertEquals(7.5f, logResp.proposedAction?.sleepHours)
+        assertEquals(6, logResp.proposedAction?.hydrationCups)
+    }
+
+    @Test
+    fun `context analyzer extracts weight and height`() {
+        val parsed = ContextProfileAnalyzer.analyzeLocally(
+            "She is 18 years old, 52 kg, 160 cm, preparing for NEET UG, long-distance."
+        )
+        assertEquals(18, parsed.exactAge)
+        assertEquals(52f, parsed.weightKg, 0.1f)
+        assertEquals(160, parsed.heightCm)
+    }
+
+    @Test
+    fun `gemini 404 recommended model extractor and compact error formatter work on real screenshot body`() {
+        val client = CloudAiClient()
+        val realErrorJson = """
+            {
+              "error": {
+                "code": 404,
+                "message": "This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite for the latest features and improvements. We recommend you to use the Interactions API (https://aistudio.google.com/docs/get-started).",
+                "status": "NOT_FOUND"
+              }
+            }
+        """.trimIndent()
+        assertEquals("gemini-3.5-flash-lite", client.extractRecommendedModel(realErrorJson, "gemini-2.5-flash"))
+        val compact = client.formatCompactError("Gemini", 404, realErrorJson)
+        assertTrue(compact.startsWith("Gemini HTTP 404:"))
+        assertTrue(!compact.contains("{"))
+        assertTrue(compact.length <= 210)
+    }
+
+    @Test
+    fun `local share analysis produces crisp editorial sections`() {
+        val variability = AdaptiveCyclePredictor.summarizeVariability(cycles, emptyList(), profile)
+        val analysis = CareKnowledgeEngine.buildLocalShareAnalysis(cycles, variability, pred, profile, today)
+        assertEquals("Cycle Summary", analysis.title)
+        assertTrue(analysis.whyNormalBullets.isNotEmpty())
+        assertTrue(analysis.homeHelpBullets.size >= 3)
+    }
 }

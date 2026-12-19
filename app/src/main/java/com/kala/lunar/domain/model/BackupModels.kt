@@ -4,9 +4,9 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class KalaBackupPayload(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val exportedAtEpochMs: Long,
-    val appVersion: String = "1.0.0",
+    val appVersion: String = "2.0.0",
     val profile: ContextProfile,
     val cycles: List<CycleRecord>,
     val dailyLogs: List<DailyLogRecord>
@@ -14,7 +14,7 @@ data class KalaBackupPayload(
 
 @Serializable
 data class KalaBackupEnvelope(
-    val schemaVersion: Int = 1,
+    val schemaVersion: Int = 2,
     val sha256: String,
     val payload: KalaBackupPayload
 )

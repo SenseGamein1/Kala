@@ -50,8 +50,14 @@ object ContextProfileAnalyzer {
         }
 
         // Exact age extraction
-        val ageMatch = Regex("""\b(?:age\s*[:=]?\s*|is\s+|am\s+)?(1[4-9]|[2-5][0-9])\s*(?:years?\s*old|yrs?\s*old|yrs?|yo|y\.o\.)?\b""").find(lower)
+        val ageMatch = Regex("""\b(?:age\s*[:=]?\s*|is\s+|am\s+)?(1[3-9]|[2-5][0-9])\s*(?:years?\s*old|yrs?\s*old|yrs?|yo|y\.o\.)?\b""").find(lower)
         val extractedAge = ageMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(13, 60) ?: base.exactAge
+
+        // Weight (kg) & Height (cm) extraction
+        val weightMatch = Regex("""\b([3-9]\d|1[0-3]\d)(?:\.\d+)?\s*(?:kg|kgs|kilograms?)\b""").find(lower)
+        val extractedWeight = weightMatch?.groupValues?.getOrNull(1)?.toFloatOrNull()?.coerceIn(32f, 130f) ?: base.weightKg
+        val heightMatch = Regex("""\b(1[3-9]\d|200)\s*(?:cm|cms)\b""").find(lower)
+        val extractedHeight = heightMatch?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(130, 200) ?: base.heightCm
 
         // Cycle & bleed length extraction
         val cycleLenMatch = Regex("""(\d{2})\s*[-\s]?day\s*cycle""").find(lower)
@@ -105,6 +111,8 @@ object ContextProfileAnalyzer {
             mode = mode,
             distance = distance,
             exactAge = extractedAge,
+            weightKg = extractedWeight,
+            heightCm = extractedHeight,
             ageRange = extractedAge.toString(),
             baselineCycleLength = baselineCycle,
             baselineBleedLength = baselineBleed,
