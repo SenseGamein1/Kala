@@ -47,6 +47,7 @@ data class KalaUiState(
     val isFetchingModels: Boolean = false,
     val liveModels: List<String> = emptyList(),
     val resolvedAiModelId: String? = null,
+    val quickGlanceAiOverrides: Map<String, Pair<String, String>> = emptyMap(),
     val autoLodgedUndoLabel: String? = null,
     val previewEpochDay: Long? = null,
     val inspectorEpochDay: Long? = null,
@@ -83,6 +84,7 @@ private data class ModalState(
     val isFetchingModels: Boolean = false,
     val liveModels: List<String> = emptyList(),
     val resolvedAiModelId: String? = null,
+    val quickGlanceAiOverrides: Map<String, Pair<String, String>> = emptyMap(),
     val autoLodgedUndoLabel: String? = null,
     val previewEpochDay: Long? = null,
     val inspectorEpochDay: Long? = null,
@@ -130,6 +132,7 @@ class KalaViewModel @Inject constructor(
             isFetchingModels = m.isFetchingModels,
             liveModels = m.liveModels,
             resolvedAiModelId = m.resolvedAiModelId,
+            quickGlanceAiOverrides = m.quickGlanceAiOverrides,
             autoLodgedUndoLabel = m.autoLodgedUndoLabel,
             previewEpochDay = m.previewEpochDay,
             inspectorEpochDay = m.inspectorEpochDay,
@@ -176,6 +179,7 @@ class KalaViewModel @Inject constructor(
             it.copy(
                 aiQuery = "",
                 isAiThinking = true,
+                showAiChatDrawer = true,
                 aiChatHistory = priorHistory + userTurn
             )
         }
@@ -297,6 +301,62 @@ class KalaViewModel @Inject constructor(
 
     fun clearAiChat() {
         modalState.update { it.copy(aiChatHistory = emptyList(), aiResponse = null) }
+    }
+
+    fun deleteChatTurn(turnId: Long) {
+        modalState.update { it.copy(aiChatHistory = it.aiChatHistory.filterNot { t -> t.id == turnId }) }
+    }
+
+    fun dismissTurnActions(turnId: Long) {
+        modalState.update {
+            it.copy(
+                aiChatHistory = it.aiChatHistory.map { t ->
+                    if (t.id == turnId) t.copy(proposedActions = emptyList()) else t
+                }
+            )
+        }
+    }
+
+    fun refreshQuickGlanceWithAi() {
+        val dash = uiState.value.dashboard ?: return
+        viewModelScope.launch {
+            val res = repository.enhanceQuickGlanceWithAi(dash, dash.prediction)
+            res.onSuccess { map ->
+                modalState.update { it.copy(quickGlanceAiOverrides = map) }
+            }
+        }
+    }
+
+    fun autoSelectBestModel(provider: AiProvider, key: String, customBaseUrl: String = "") {
+        modalState.update { it.copy(isFetchingModels = true, aiTestResult = "Finding best suitable model...") }
+        viewModelScope.launch {
+            val modelsRes = repository.fetchAvailableModels(provider, key, customBaseUrl)
+            modelsRes.fold(
+                onSuccess = { models ->
+                    val best = repository.pickBestModel(provider, models)
+                    val testRes = repository.testCloudAiConnection(provider, key, best, customBaseUrl)
+                    modalState.update {
+                        it.copy(
+                            isFetchingModels = false,
+                            liveModels = models,
+                            resolvedAiModelId = testRes.getOrNull()?.resolvedModelId ?: best,
+                            aiTestResult = testRes.fold(
+                                onSuccess = { r -> "✓ Auto-selected best: ${r.resolvedModelId}" },
+                                onFailure = { err -> "Picked $best • Check: ${err.message}" }
+                            )
+                        )
+                    }
+                },
+                onFailure = { err ->
+                    modalState.update {
+                        it.copy(
+                            isFetchingModels = false,
+                            aiTestResult = "Failed: ${err.message}"
+                        )
+                    }
+                }
+            )
+        }
     }
 
     fun refreshDailyWisdom() {

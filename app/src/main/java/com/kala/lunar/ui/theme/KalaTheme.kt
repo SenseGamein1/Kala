@@ -10,12 +10,80 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.kala.lunar.R
 import com.kala.lunar.data.preferences.AppThemeMode
 import com.kala.lunar.domain.model.CyclePhase
+
+@OptIn(ExperimentalTextApi::class)
+val KalaDisplayFont = FontFamily(
+    Font(
+        R.font.fraunces,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(450),
+            FontVariation.Setting("SOFT", 85f),
+            FontVariation.Setting("WONK", 0f)
+        )
+    ),
+    Font(
+        R.font.fraunces,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(560),
+            FontVariation.Setting("SOFT", 90f),
+            FontVariation.Setting("WONK", 0f)
+        )
+    ),
+    Font(
+        R.font.fraunces,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(650),
+            FontVariation.Setting("SOFT", 95f),
+            FontVariation.Setting("WONK", 0f)
+        )
+    ),
+    Font(
+        R.font.fraunces,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(
+            FontVariation.weight(720),
+            FontVariation.Setting("SOFT", 100f),
+            FontVariation.Setting("WONK", 0f)
+        )
+    )
+)
+
+@OptIn(ExperimentalTextApi::class)
+val KalaBodyFont = FontFamily(
+    Font(
+        R.font.plus_jakarta_sans,
+        weight = FontWeight.Normal,
+        variationSettings = FontVariation.Settings(FontVariation.weight(420))
+    ),
+    Font(
+        R.font.plus_jakarta_sans,
+        weight = FontWeight.Medium,
+        variationSettings = FontVariation.Settings(FontVariation.weight(520))
+    ),
+    Font(
+        R.font.plus_jakarta_sans,
+        weight = FontWeight.SemiBold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(640))
+    ),
+    Font(
+        R.font.plus_jakarta_sans,
+        weight = FontWeight.Bold,
+        variationSettings = FontVariation.Settings(FontVariation.weight(740))
+    )
+)
 
 @Immutable
 data class KalaPalette(
@@ -46,64 +114,66 @@ data class KalaPalette(
     val onAccent: Color
 )
 
-private val CosmicVelvetPalette = KalaPalette(
+// Brighter, warmer, playful luminous plum-indigo (Velvet Twilight)
+private val VelvetTwilightPalette = KalaPalette(
     isDark = true,
-    bg = Color(0xFF090714),
-    bgMid = Color(0xFF0E091E),
-    bgBot = Color(0xFF090714),
-    surface = Color(0xFF120E24),
-    card = Color(0xFF1B1536),
-    cardTop = Color(0xFF16102B),
-    cardBottom = Color(0xFF0E0A1D),
-    chipSurface = Color(0xFF191332),
-    elevated = Color(0xFF231C44),
-    border = Color(0xFF2F2657),
-    heroTop = Color(0xEA17112D),
-    heroBot = Color(0xF20B0818),
-    navTop = Color(0xFF17112D),
-    navBot = Color(0xFF0C0919),
-    textPrimary = Color(0xFFF5F2FA),
-    textSecondary = Color(0xFFA99EC4),
-    textDim = Color(0xFF7B7099),
-    phaseMenstrual = Color(0xFFE85D75),
-    phaseFollicular = Color(0xFFF4A261),
-    phaseOvulatory = Color(0xFF6ED6A5),
-    phaseLuteal = Color(0xFF8E7CC3),
-    roseGold = Color(0xFFE9B2A8),
-    sageTint = Color(0xFF182422),
-    onAccent = Color(0xFF090714)
+    bg = Color(0xFF120C29),
+    bgMid = Color(0xFF1D1340),
+    bgBot = Color(0xFF140D2F),
+    surface = Color(0xFF1C143A),
+    card = Color(0xFF251B4C),
+    cardTop = Color(0xFF221846),
+    cardBottom = Color(0xFF181136),
+    chipSurface = Color(0xFF271D50),
+    elevated = Color(0xFF312462),
+    border = Color(0xFF42327B),
+    heroTop = Color(0xEC271C50),
+    heroBot = Color(0xF2171033),
+    navTop = Color(0xF6251B4A),
+    navBot = Color(0xFA161031),
+    textPrimary = Color(0xFFFBF8FF),
+    textSecondary = Color(0xFFC4B6E3),
+    textDim = Color(0xFF9485BA),
+    phaseMenstrual = Color(0xFFFF7A98),
+    phaseFollicular = Color(0xFFFFB469),
+    phaseOvulatory = Color(0xFF7BE3B8),
+    phaseLuteal = Color(0xFFB49CF7),
+    roseGold = Color(0xFFF5BFA9),
+    sageTint = Color(0xFF203431),
+    onAccent = Color(0xFF170F2C)
 )
 
-private val WarmPearlPalette = KalaPalette(
+// Bright, airy cream-peach-blush-lavender editorial (Soft Dawn)
+private val SoftDawnPalette = KalaPalette(
     isDark = false,
-    bg = Color(0xFFFFF5EB),
-    bgMid = Color(0xFFFCE8F0),
-    bgBot = Color(0xFFEDE6FA),
+    bg = Color(0xFFFFF6EC),
+    bgMid = Color(0xFFFDE8F1),
+    bgBot = Color(0xFFEDE4FB),
     surface = Color(0xFFFFFFFF),
     card = Color(0xFFFFFFFF),
     cardTop = Color(0xFFFFFFFF),
-    cardBottom = Color(0xFFFAF6FC),
-    chipSurface = Color(0xFFF4ECF5),
-    elevated = Color(0xFFF7F0F9),
-    border = Color(0xFFE4D6E8),
-    heroTop = Color(0xF5FFFFFF),
-    heroBot = Color(0xF2F7EFF9),
+    cardBottom = Color(0xFFFCF6FD),
+    chipSurface = Color(0xFFF6ECF8),
+    elevated = Color(0xFFF9EFFA),
+    border = Color(0xFFE7D7EE),
+    heroTop = Color(0xFAFFFFFF),
+    heroBot = Color(0xF4F7EEFC),
     navTop = Color(0xFCFFFFFF),
-    navBot = Color(0xFAF8F0FA),
-    textPrimary = Color(0xFF332033),
-    textSecondary = Color(0xFF6E5B74),
-    textDim = Color(0xFF938299),
-    phaseMenstrual = Color(0xFFD65672),
-    phaseFollicular = Color(0xFFD98743),
-    phaseOvulatory = Color(0xFF3C9973),
-    phaseLuteal = Color(0xFF7A63B2),
-    roseGold = Color(0xFFA85E79),
-    sageTint = Color(0xFFE2E8E0),
+    navBot = Color(0xFAF7EFFA),
+    textPrimary = Color(0xFF341E36),
+    textSecondary = Color(0xFF6B5672),
+    textDim = Color(0xFF96809E),
+    phaseMenstrual = Color(0xFFE05978),
+    phaseFollicular = Color(0xFFE0883F),
+    phaseOvulatory = Color(0xFF369E76),
+    phaseLuteal = Color(0xFF8164C4),
+    roseGold = Color(0xFFBA5D7F),
+    sageTint = Color(0xFFE1EBE2),
     onAccent = Color(0xFFFFFFFF)
 )
 
 object KalaColors {
-    var palette by mutableStateOf(CosmicVelvetPalette)
+    var palette by mutableStateOf(VelvetTwilightPalette)
         internal set
 
     val isDark: Boolean get() = palette.isDark
@@ -176,46 +246,47 @@ private fun buildColorScheme(p: KalaPalette) = if (p.isDark) {
 
 private fun buildTypography(p: KalaPalette) = Typography(
     displaySmall = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = KalaDisplayFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 30.sp,
-        lineHeight = 36.sp,
+        fontSize = 31.sp,
+        lineHeight = 37.sp,
+        letterSpacing = (-0.2).sp,
         color = p.textPrimary
     ),
     headlineSmall = TextStyle(
-        fontFamily = FontFamily.Serif,
+        fontFamily = KalaDisplayFont,
         fontWeight = FontWeight.Medium,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
+        fontSize = 23.sp,
+        lineHeight = 29.sp,
         color = p.textPrimary
     ),
     titleMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KalaBodyFont,
         fontWeight = FontWeight.SemiBold,
         fontSize = 15.sp,
         lineHeight = 21.sp,
         color = p.textPrimary
     ),
     bodyMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KalaBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 20.5.sp,
         color = p.textPrimary
     ),
     bodySmall = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KalaBodyFont,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
         lineHeight = 17.sp,
         color = p.textSecondary
     ),
     labelMedium = TextStyle(
-        fontFamily = FontFamily.SansSerif,
+        fontFamily = KalaBodyFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.35.sp
+        fontSize = 11.5.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.25.sp
     )
 )
 
@@ -224,7 +295,7 @@ fun KalaTheme(
     themeMode: AppThemeMode = AppThemeMode.COSMIC_VELVET,
     content: @Composable () -> Unit
 ) {
-    val activePalette = if (themeMode == AppThemeMode.WARM_PEARL) WarmPearlPalette else CosmicVelvetPalette
+    val activePalette = if (themeMode == AppThemeMode.WARM_PEARL) SoftDawnPalette else VelvetTwilightPalette
     KalaColors.palette = activePalette
     MaterialTheme(
         colorScheme = buildColorScheme(activePalette),

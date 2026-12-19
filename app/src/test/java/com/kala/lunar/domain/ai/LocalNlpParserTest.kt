@@ -70,7 +70,7 @@ class LocalNlpParserTest {
             lunar = lunar
         )
         assertNull(resp.proposedAction)
-        assertTrue(resp.replyText.contains("Today's state") || resp.replyText.contains("Cycle insight"))
+        assertTrue(resp.replyText.contains("Right now") || resp.replyText.contains("Science note"))
     }
 
     @Test
@@ -184,5 +184,34 @@ class LocalNlpParserTest {
         assertEquals("Cycle Summary", analysis.title)
         assertTrue(analysis.whyNormalBullets.isNotEmpty())
         assertTrue(analysis.homeHelpBullets.size >= 3)
+    }
+
+    @Test
+    fun `cloudConnected suppresses connect prompt and selectBestModel ranks newest flash-lite`() {
+        val resp = LocalNlpParser.parseAndRespond(
+            query = "How is she feeling today?",
+            todayEpochDay = today,
+            prediction = pred,
+            todayLog = null,
+            profile = profile,
+            lunar = lunar,
+            cloudConnected = true
+        )
+        assertTrue(!resp.replyText.contains("Connect a Gemini", ignoreCase = true))
+        val client = CloudAiClient()
+        assertEquals(
+            "gemini-3.5-flash-lite",
+            client.selectBestModel(
+                com.kala.lunar.domain.model.AiProvider.GEMINI,
+                listOf("gemini-3.5-pro", "gemini-3-flash-preview", "gemini-3.5-flash-lite")
+            )
+        )
+        assertEquals(
+            "gpt-6-luna",
+            client.selectBestModel(
+                com.kala.lunar.domain.model.AiProvider.OPENAI,
+                listOf("gpt-4o-mini", "gpt-6.1-terra", "gpt-6-luna")
+            )
+        )
     }
 }

@@ -76,7 +76,8 @@ fun KalaSheetHeader(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontFamily = FontFamily.Serif,
+                fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
+                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                 fontSize = 23.sp,
                 color = KalaColors.StarlightIvory
             )

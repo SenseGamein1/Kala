@@ -93,28 +93,28 @@ fun CosmicBackdrop(modifier: Modifier = Modifier) {
     val bgTop = KalaColors.ObsidianBg
     val bgMid = KalaColors.BgMid
     val bgBot = KalaColors.BgBot
-    val skyAnim = rememberInfiniteTransition(label = "stardust_sky")
+    val skyAnim = rememberInfiniteTransition(label = "celestial_sky")
     val twinkleA by skyAnim.animateFloat(
-        initialValue = 0.28f,
-        targetValue = 0.85f,
+        initialValue = 0.34f,
+        targetValue = 0.92f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3600, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 3200, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "twinkle_a"
     )
     val twinkleB by skyAnim.animateFloat(
-        initialValue = 0.82f,
-        targetValue = 0.25f,
+        initialValue = 0.88f,
+        targetValue = 0.28f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4400, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 4100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "twinkle_b"
     )
 
     Box(modifier = modifier.fillMaxSize()) {
-        // Static atmospheric wash (single GPU-cached pass, zero offscreen layers)
+        // Luminous atmospheric sky wash (single GPU-cached pass, zero offscreen layers)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -122,24 +122,33 @@ fun CosmicBackdrop(modifier: Modifier = Modifier) {
                     val bgBrush = Brush.verticalGradient(colors = listOf(bgTop, bgMid, bgBot))
                     val upperNebula = Brush.radialGradient(
                         colors = listOf(
-                            if (isDark) Color(0x30362268) else Color(0x33FFFFFF),
+                            if (isDark) Color(0x485838A8) else Color(0x55FFFFFF),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.5f, size.height * 0.24f),
-                        radius = size.width * 0.95f
+                        center = Offset(size.width * 0.45f, size.height * 0.20f),
+                        radius = size.width * 0.92f
                     )
                     val warmDust = Brush.radialGradient(
                         colors = listOf(
-                            if (isDark) Color(0x1AE9B2A8) else Color(0x28F6D5E5),
+                            if (isDark) Color(0x2EF59EB6) else Color(0x44FFD6E6),
                             Color.Transparent
                         ),
-                        center = Offset(size.width * 0.82f, size.height * 0.14f),
-                        radius = size.width * 0.65f
+                        center = Offset(size.width * 0.85f, size.height * 0.14f),
+                        radius = size.width * 0.68f
+                    )
+                    val lowerAurora = Brush.radialGradient(
+                        colors = listOf(
+                            if (isDark) Color(0x246ED6A5) else Color(0x36D7E8FF),
+                            Color.Transparent
+                        ),
+                        center = Offset(size.width * 0.15f, size.height * 0.78f),
+                        radius = size.width * 0.78f
                     )
                     onDrawBehind {
                         drawRect(bgBrush)
                         drawRect(upperNebula)
                         drawRect(warmDust)
+                        drawRect(lowerAurora)
                     }
                 }
         )
@@ -464,10 +473,10 @@ fun HeroLunarOrb(
 
                 Text(
                     text = "Day ${prediction.currentCycleDay}",
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Light,
+                    fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
+                    fontWeight = FontWeight.Medium,
                     fontSize = 38.sp,
-                    letterSpacing = 0.5.sp,
+                    letterSpacing = 0.2.sp,
                     color = KalaColors.StarlightIvory
                 )
 
@@ -481,9 +490,9 @@ fun HeroLunarOrb(
                 Spacer(modifier = Modifier.height(4.dp))
 
                 val countdownLabel = when {
-                    prediction.daysUntilNextPeriod > 0 -> "Next tide in ~${prediction.daysUntilNextPeriod}d"
-                    prediction.daysUntilNextPeriod == 0 -> "Tide window today"
-                    else -> "Window +${-prediction.daysUntilNextPeriod}d"
+                    prediction.daysUntilNextPeriod > 0 -> "Next phase in ~${prediction.daysUntilNextPeriod}d"
+                    prediction.daysUntilNextPeriod == 0 -> "New phase begins today"
+                    else -> "Phase window +${-prediction.daysUntilNextPeriod}d"
                 }
                 Text(
                     text = countdownLabel,

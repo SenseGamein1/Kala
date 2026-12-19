@@ -147,8 +147,9 @@ fun SettingsScreen(
             Column {
                 Text(
                     text = "Backup, AI & Appearance",
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 24.sp,
+                    fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 25.sp,
                     color = KalaColors.StarlightIvory
                 )
                 Text("Consistent theme, live AI models & encrypted backup.", style = MaterialTheme.typography.bodySmall)
@@ -761,6 +762,7 @@ fun WelcomeGuideAndContextSheet(
     testResult: String?,
     resolvedModelId: String?,
     onFetchModels: (AiProvider, String, String) -> Unit,
+    onAutoSelectBestModel: (AiProvider, String, String) -> Unit = { _, _, _ -> },
     onTestConnection: (AiProvider, String, String, String) -> Unit,
     onSaveAiSettings: (Boolean, AiProvider, String, String, String, String, String) -> Unit,
     onAnalyzeStory: (String, ContextProfile, (ContextProfile) -> Unit) -> Unit,
@@ -1046,16 +1048,32 @@ fun WelcomeGuideAndContextSheet(
                             )
                         }
 
-                        OutlinedButton(
-                            onClick = { onTestConnection(aiProvider, activeKey, modelId, customBaseUrl) },
-                            enabled = activeKey.isNotBlank(),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            val testTint = if (activeKey.isNotBlank()) KalaColors.PhaseOvulatory else KalaColors.LavenderDim
-                            Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = testTint, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Test Connection", color = testTint)
+                            OutlinedButton(
+                                onClick = { onAutoSelectBestModel(aiProvider, activeKey, customBaseUrl) },
+                                enabled = activeKey.isNotBlank() && !isFetchingModels,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                val autoTint = if (activeKey.isNotBlank()) KalaColors.RoseGold else KalaColors.LavenderDim
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = autoTint, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Best Model", color = autoTint, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = { onTestConnection(aiProvider, activeKey, modelId, customBaseUrl) },
+                                enabled = activeKey.isNotBlank(),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                val testTint = if (activeKey.isNotBlank()) KalaColors.PhaseOvulatory else KalaColors.LavenderDim
+                                Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = testTint, modifier = Modifier.size(15.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text("Test", color = testTint, maxLines = 1)
+                            }
                         }
 
                         testResult?.let { msg ->
@@ -1506,6 +1524,7 @@ fun AiSetupWizardSheet(
     isFetchingModels: Boolean,
     liveModels: List<String>,
     onFetchModels: (AiProvider, String, String) -> Unit,
+    onAutoSelectBestModel: (AiProvider, String, String) -> Unit = { _, _, _ -> },
     onTestConnection: (AiProvider, String, String, String) -> Unit,
     onSave: (Boolean, AiProvider, String, String, String, String, String) -> Unit,
     onDismiss: () -> Unit
@@ -1664,14 +1683,28 @@ fun AiSetupWizardSheet(
                 )
             }
 
-            // Step 3 — Test Connection + Compact Status Pill
+            // Step 3 — Auto-Select Best Model + Test Connection + Compact Status Pill
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = { onTestConnection(provider, activeKey, modelId, customBaseUrl) },
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("Test Connection", color = KalaColors.PhaseOvulatory)
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = { onAutoSelectBestModel(provider, activeKey, customBaseUrl) },
+                        enabled = activeKey.isNotBlank() && !isFetchingModels,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        val autoTint = if (activeKey.isNotBlank()) KalaColors.RoseGold else KalaColors.LavenderDim
+                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = autoTint, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text("Best Model", color = autoTint, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { onTestConnection(provider, activeKey, modelId, customBaseUrl) },
+                        enabled = activeKey.isNotBlank(),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Test Connection", color = if (activeKey.isNotBlank()) KalaColors.PhaseOvulatory else KalaColors.LavenderDim, maxLines = 1)
+                    }
                 }
                 if (testResult != null) {
                     val ok = testResult.startsWith("✓")

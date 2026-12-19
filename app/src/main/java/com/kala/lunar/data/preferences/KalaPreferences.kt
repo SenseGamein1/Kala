@@ -35,8 +35,8 @@ enum class AppIconStyle(
 }
 
 enum class AppThemeMode(val title: String, val subtitle: String) {
-    COSMIC_VELVET("Cosmic Velvet", "Deep midnight obsidian & stardust"),
-    WARM_PEARL("Warm Pearl", "Soft pastel dawn inspired editorial")
+    COSMIC_VELVET("Velvet Twilight", "Luminous indigo sky & glowing accents"),
+    WARM_PEARL("Soft Dawn", "Bright peach-blush & lavender editorial")
 }
 
 data class KalaSettings(

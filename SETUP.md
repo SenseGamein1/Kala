@@ -8,7 +8,7 @@ Use the guides below only if you want optional cloud AI enhancements or automati
 
 ## Option 1: Direct APK Install (Zero Setup, 20 Seconds)
 
-1. Download `kala-v2.0.0-release.apk` from the [GitHub Releases](../../releases) page.
+1. Download `kala-v3.0.0-release.apk` from the [GitHub Releases](../../releases) page.
 2. Open the APK on your Android 8.0+ phone and confirm installation.
 3. On first launch, follow the guided 3-step setup: link a free AI key (or choose the offline local engine), enter mandatory age/weight/cycle/bleed/Day 1 details, and describe your daily context so Kalā calibrates accurately from Day 1.
 

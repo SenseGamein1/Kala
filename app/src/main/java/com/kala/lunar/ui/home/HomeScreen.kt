@@ -1,8 +1,13 @@
 package com.kala.lunar.ui.home
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,8 +18,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,24 +33,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.HelpOutline
-import androidx.compose.material.icons.rounded.Air
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.ChatBubbleOutline
-import androidx.compose.material.icons.rounded.CheckCircleOutline
-import androidx.compose.material.icons.rounded.DoNotDisturbOn
 import androidx.compose.material.icons.rounded.EditNote
-import androidx.compose.material.icons.rounded.FavoriteBorder
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.HealthAndSafety
 import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -71,24 +71,26 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
 import com.kala.lunar.domain.ai.CareKnowledgeEngine
 import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
-import com.kala.lunar.domain.model.AiAssistantResponse
-import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AppMode
+import com.kala.lunar.domain.model.CompanionDistance
+import com.kala.lunar.domain.model.CyclePhase
 import com.kala.lunar.domain.model.HormonePoint
 import com.kala.lunar.domain.model.TimelineDayForecast
 import com.kala.lunar.ui.components.AiCommandDock
 import com.kala.lunar.ui.components.HeroLunarOrb
 import com.kala.lunar.ui.theme.KalaColors
+import com.kala.lunar.ui.theme.KalaDisplayFont
 import com.kala.lunar.ui.theme.accentColor
 import java.time.Instant
 import java.time.LocalDate
@@ -96,14 +98,25 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+private data class GlanceTileData(
+    val id: String,
+    val emoji: String,
+    val label: String,
+    val badge: String,
+    val detail: String,
+    val accent: Color
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     dashboard: KalaDashboardSnapshot,
     aiQuery: String,
     isAiThinking: Boolean,
     isRefreshingWisdom: Boolean,
-    aiResponse: AiAssistantResponse?,
+    cloudAiConfigured: Boolean,
+    chatTurnCount: Int,
+    quickGlanceAiOverrides: Map<String, Pair<String, String>>,
     autoLodgedUndoLabel: String?,
     previewEpochDay: Long?,
     onSelectPreviewDate: (Long?) -> Unit,
@@ -111,12 +124,10 @@ fun HomeScreen(
     onDismissAutoLodge: () -> Unit,
     onAiQueryChange: (String) -> Unit,
     onAiSubmit: (String) -> Unit,
-    onConfirmAiActions: (List<AiProposedAction>) -> Unit,
-    onDismissAiResponse: () -> Unit,
     onOpenChatDrawer: () -> Unit,
     onOpenAiSetup: () -> Unit,
     onRefreshWisdom: () -> Unit,
-    onIncrementHydration: () -> Unit,
+    onRefreshQuickGlance: () -> Unit,
     onOpenCheckInMessages: () -> Unit,
     onOpenQuickLog: (Long) -> Unit,
     onOpenBreathing: () -> Unit,
@@ -153,14 +164,12 @@ fun HomeScreen(
         activePhase = timeline.phase
     )
     val phaseColor = timeline.phase.accentColor()
-    val todayLog = dashboard.logsByDay[todayDay]
-    val cupsToday = todayLog?.hydrationCups ?: 0
-    val goalCups = dashboard.hydrationGoalCups
+    val cardBrush = Brush.verticalGradient(colors = listOf(KalaColors.CardTop, KalaColors.CardBottom))
 
     var showDatePicker by remember { mutableStateOf(false) }
-    var showAvoidCheat by remember { mutableStateOf(false) }
-
-    val cardBrush = Brush.verticalGradient(colors = listOf(KalaColors.CardTop, KalaColors.CardBottom))
+    var selectedFeelingId by remember { mutableStateOf<String?>(null) }
+    var selectedCareId by remember { mutableStateOf<String?>(null) }
+    var expandWisdom by remember { mutableStateOf(false) }
 
     if (showDatePicker) {
         val pickerState = rememberDatePickerState(
@@ -175,7 +184,7 @@ fun HomeScreen(
                         onSelectPreviewDate(if (picked == todayDay) null else picked)
                     }
                     showDatePicker = false
-                }) { Text("Jump Timeline", color = KalaColors.RoseGold) }
+                }) { Text("Jump Date", color = KalaColors.RoseGold) }
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) {
@@ -187,12 +196,123 @@ fun HomeScreen(
         }
     }
 
+    // Build visual Quick-Glance Feeling tiles (live AI override when available on Today!)
+    val feelingTiles = remember(timeline, quickGlanceAiOverrides, isTimeTraveling, phaseColor) {
+        val ai = if (!isTimeTraveling) quickGlanceAiOverrides else emptyMap()
+        val energyEmoji = when (timeline.phase) {
+            CyclePhase.MENSTRUAL -> "🫠"
+            CyclePhase.FOLLICULAR -> "✨"
+            CyclePhase.OVULATORY -> "🔥"
+            CyclePhase.LUTEAL -> if (dashboard.prediction.daysUntilNextPeriod <= 5) "🌙" else "🌿"
+        }
+        val energyBadgeDefault = when (timeline.phase) {
+            CyclePhase.MENSTRUAL -> "Soft"
+            CyclePhase.FOLLICULAR -> "Rising"
+            CyclePhase.OVULATORY -> "Peak"
+            CyclePhase.LUTEAL -> if (dashboard.prediction.daysUntilNextPeriod <= 5) "Tender" else "Steady"
+        }
+        val moodEmoji = when (timeline.phase) {
+            CyclePhase.MENSTRUAL -> "💗"
+            CyclePhase.FOLLICULAR -> "😊"
+            CyclePhase.OVULATORY -> "🥰"
+            CyclePhase.LUTEAL -> "🫧"
+        }
+        val moodBadgeDefault = when (timeline.phase) {
+            CyclePhase.MENSTRUAL -> "Cozy"
+            CyclePhase.FOLLICULAR -> "Bright"
+            CyclePhase.OVULATORY -> "Warm"
+            CyclePhase.LUTEAL -> if (dashboard.prediction.daysUntilNextPeriod <= 5) "Sensitive" else "Calm"
+        }
+        val bodyEmoji = if ((timeline.actualLog?.crampIntensity ?: 0) >= 5 || timeline.phase == CyclePhase.MENSTRUAL) "🫶" else "🌸"
+        val bodyBadgeDefault = when {
+            (timeline.actualLog?.crampIntensity ?: 0) >= 5 -> "Cramps"
+            timeline.phase == CyclePhase.MENSTRUAL -> "Rest"
+            timeline.phase == CyclePhase.OVULATORY -> "Glow"
+            else -> "Light"
+        }
+        listOf(
+            GlanceTileData(
+                id = "energy",
+                emoji = energyEmoji,
+                label = "Energy",
+                badge = ai["energy"]?.first ?: energyBadgeDefault,
+                detail = ai["energy"]?.second ?: timeline.feeling.physicalEnergy,
+                accent = phaseColor
+            ),
+            GlanceTileData(
+                id = "mood",
+                emoji = moodEmoji,
+                label = "Mood",
+                badge = ai["mood"]?.first ?: moodBadgeDefault,
+                detail = ai["mood"]?.second ?: timeline.feeling.emotionalBandwidth,
+                accent = KalaColors.PhaseMenstrual
+            ),
+            GlanceTileData(
+                id = "focus",
+                emoji = "🧠",
+                label = "Focus",
+                badge = ai["focus"]?.first ?: if (timeline.phase == CyclePhase.FOLLICULAR || timeline.phase == CyclePhase.OVULATORY) "Sharp" else "Gentle",
+                detail = ai["focus"]?.second ?: timeline.feeling.cognitiveFocus,
+                accent = KalaColors.PhaseFollicular
+            ),
+            GlanceTileData(
+                id = "body",
+                emoji = bodyEmoji,
+                label = "Body",
+                badge = ai["body"]?.first ?: bodyBadgeDefault,
+                detail = ai["body"]?.second ?: timeline.contextCue,
+                accent = KalaColors.PhaseOvulatory
+            )
+        )
+    }
+
+    val careTiles = remember(timeline, quickGlanceAiOverrides, isTimeTraveling) {
+        val ai = if (!isTimeTraveling) quickGlanceAiOverrides else emptyMap()
+        val firstAction = timeline.actions.getOrNull(0)
+        val secondAction = timeline.actions.getOrNull(1)
+        val thirdAction = timeline.actions.getOrNull(2)
+        listOf(
+            GlanceTileData(
+                id = "warmth",
+                emoji = "☕",
+                label = "Warmth",
+                badge = ai["warmth"]?.first ?: "Comfort",
+                detail = ai["warmth"]?.second ?: (firstAction?.description ?: "Warm tea, gentle hydration & cozy rest."),
+                accent = KalaColors.PhaseFollicular
+            ),
+            GlanceTileData(
+                id = "call",
+                emoji = if (dashboard.profile.distance == CompanionDistance.LONG_DISTANCE) "🎧" else "🤍",
+                label = if (dashboard.profile.distance == CompanionDistance.LONG_DISTANCE) "Call Vibe" else "Presence",
+                badge = ai["call"]?.first ?: if (timeline.phase == CyclePhase.MENSTRUAL || timeline.phase == CyclePhase.LUTEAL) "Quiet" else "Playful",
+                detail = ai["call"]?.second ?: (secondAction?.description ?: "Low-pressure shared presence without rushing."),
+                accent = KalaColors.PhaseLuteal
+            ),
+            GlanceTileData(
+                id = "protect",
+                emoji = "🛡️",
+                label = "Protect",
+                badge = ai["protect"]?.first ?: "Buffer",
+                detail = ai["protect"]?.second ?: (thirdAction?.description ?: timeline.doItems.joinToString(" • ")),
+                accent = KalaColors.PhaseOvulatory
+            ),
+            GlanceTileData(
+                id = "avoid",
+                emoji = "🚫",
+                label = "Avoid",
+                badge = ai["avoid"]?.first ?: "Skip",
+                detail = ai["avoid"]?.second ?: ("Try skipping: " + timeline.avoidItems.joinToString(" • ")),
+                accent = KalaColors.PhaseMenstrual
+            )
+        )
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 108.dp),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        // 1. Refined Celestial Header
+        // 1. Minimal Signature Header
         item(key = "header") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -202,13 +322,13 @@ fun HomeScreen(
                 Column(modifier = Modifier.weight(1f).clickable(onClick = onOpenProfileSheet)) {
                     Text(
                         text = dashboard.settings.activeIconStyle.title,
-                        fontFamily = FontFamily.Serif,
-                        fontWeight = FontWeight.Normal,
-                        fontSize = 27.sp,
-                        letterSpacing = 0.5.sp,
+                        fontFamily = KalaDisplayFont,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 28.sp,
+                        letterSpacing = 0.2.sp,
                         color = KalaColors.StarlightIvory
                     )
-                    val distShort = if (dashboard.profile.distance == com.kala.lunar.domain.model.CompanionDistance.LONG_DISTANCE) "Long-Dist" else "Nearby"
+                    val distShort = if (dashboard.profile.distance == CompanionDistance.LONG_DISTANCE) "Long-Dist" else "Nearby"
                     val modeSub = if (dashboard.profile.mode == AppMode.COMPANION) {
                         "Companion • Age ${dashboard.profile.exactAge} • $distShort"
                     } else {
@@ -225,31 +345,29 @@ fun HomeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     HeaderIconButton(icon = Icons.AutoMirrored.Rounded.HelpOutline, desc = "Setup & Guide", tint = KalaColors.LavenderMuted, onClick = onOpenGuide)
                     HeaderIconButton(icon = Icons.Rounded.Tune, desc = "Profile", tint = KalaColors.LavenderMuted, onClick = onOpenProfileSheet)
-                    HeaderIconButton(icon = Icons.Rounded.IosShare, desc = "Share Summary", tint = KalaColors.RoseGold, borderColor = KalaColors.RoseGold.copy(alpha = 0.4f), onClick = onOpenShareStudio)
+                    HeaderIconButton(icon = Icons.Rounded.IosShare, desc = "Share Card", tint = KalaColors.RoseGold, borderColor = KalaColors.RoseGold.copy(alpha = 0.45f), onClick = onOpenShareStudio)
                 }
             }
         }
 
-        // 2. Top AI Command & Auto-Lodge Dock
+        // 2. Seamless Unified AI Omni-Bar (submitting glides cleanly into full Chat drawer!)
         item(key = "ai_dock") {
             AiCommandDock(
                 query = aiQuery,
                 isThinking = isAiThinking,
-                cloudAiEnabled = dashboard.settings.cloudAiEnabled,
-                response = aiResponse,
+                cloudAiConfigured = cloudAiConfigured,
+                chatTurnCount = chatTurnCount,
                 autoLodgedUndoLabel = autoLodgedUndoLabel,
                 onUndoAutoLodge = onUndoAutoLodge,
                 onDismissAutoLodge = onDismissAutoLodge,
                 onQueryChange = onAiQueryChange,
                 onSubmit = onAiSubmit,
-                onConfirmActions = onConfirmAiActions,
-                onDismissResponse = onDismissAiResponse,
                 onOpenChatDrawer = onOpenChatDrawer,
                 onOpenAiSetup = onOpenAiSetup
             )
         }
 
-        // 3. Living Lunar Astrolabe Orb (syncs live with Time-Travel date!)
+        // 3. Living Celestial Cycle Orb (tapping opens Calm Breath!)
         item(key = "hero_orb") {
             HeroLunarOrb(
                 prediction = displayPrediction,
@@ -258,7 +376,104 @@ fun HomeScreen(
             )
         }
 
-        // 4. Unified Interactive Hormone Graph + Past/Today/Future Time-Travel Slider
+        // 4. Visual Quick-Glance: How She Might Feel (tap any emoji tile to expand!)
+        item(key = "glance_feelings") {
+            val tag = when {
+                timeline.isPast -> LocalDate.ofEpochDay(effectiveDay).format(dateFmt)
+                timeline.isFuture -> LocalDate.ofEpochDay(effectiveDay).format(dateFmt)
+                else -> "Today"
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (dashboard.profile.mode == AppMode.COMPANION) "At a Glance • $tag" else "Your Rhythm • $tag",
+                        fontFamily = KalaDisplayFont,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = KalaColors.StarlightIvory
+                    )
+                    if (cloudAiConfigured && !isTimeTraveling) {
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KalaColors.ChipSurface)
+                                .clickable(onClick = onRefreshQuickGlance)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(12.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("AI Sync", fontSize = 10.5.sp, color = KalaColors.RoseGold)
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    feelingTiles.forEach { tile ->
+                        QuickGlanceSymbolTile(
+                            tile = tile,
+                            selected = selectedFeelingId == tile.id,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedFeelingId = if (selectedFeelingId == tile.id) null else tile.id
+                            }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = selectedFeelingId != null) {
+                    val active = feelingTiles.firstOrNull { it.id == selectedFeelingId }
+                    active?.let { tile ->
+                        ExpandedGlanceCard(
+                            tile = tile,
+                            onAskAi = {
+                                onAiSubmit("Tell me more about her ${tile.label.lowercase()} (${tile.badge}) on Cycle Day ${timeline.cycleDay} (${timeline.phase.title}) and how to support her gently.")
+                            },
+                            onClose = { selectedFeelingId = null }
+                        )
+                    }
+                }
+
+                // Second visual row: Care Moves & Guardrails
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    careTiles.forEach { tile ->
+                        QuickGlanceSymbolTile(
+                            tile = tile,
+                            selected = selectedCareId == tile.id,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                selectedCareId = if (selectedCareId == tile.id) null else tile.id
+                            }
+                        )
+                    }
+                }
+
+                AnimatedVisibility(visible = selectedCareId != null) {
+                    val active = careTiles.firstOrNull { it.id == selectedCareId }
+                    active?.let { tile ->
+                        ExpandedGlanceCard(
+                            tile = tile,
+                            onAskAi = {
+                                onAiSubmit("Give me 2–3 fresh personalized ideas for '${tile.label}' on Cycle Day ${timeline.cycleDay} (${timeline.phase.title}).")
+                            },
+                            onClose = { selectedCareId = null }
+                        )
+                    }
+                }
+            }
+        }
+
+        // 5. Compact Unified Time-Travel Hormone Graph + Sleek Hairline Date Slider
         item(key = "hormone_timeline_slider") {
             HormoneTimelineSliderCard(
                 dashboard = dashboard,
@@ -273,199 +488,61 @@ fun HomeScreen(
                 onSelectDay = onSelectPreviewDate,
                 onOpenDatePicker = { showDatePicker = true },
                 onAskAboutDay = { dateStr ->
-                    onAiSubmit("On $dateStr (Cycle Day ${timeline.cycleDay}, ${timeline.phase.title}), how is she likely feeling and what special should I plan?")
+                    onAiSubmit("On $dateStr (Cycle Day ${timeline.cycleDay}, ${timeline.phase.title}), how is she likely feeling and what thoughtful plan fits best?")
                 }
             )
         }
 
-        // 5. Compact 4-Tile Quick Essentials Bar
-        item(key = "quick_essentials") {
+        // 6. Useful Companion Shortcuts Bar (replaced clunky direct log/water/breath buttons!)
+        item(key = "useful_shortcuts") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                QuickEssentialTile(
-                    icon = Icons.Rounded.EditNote,
-                    label = if (isTimeTraveling) "Log Day" else "Log",
-                    tint = KalaColors.RoseGold,
-                    modifier = Modifier.weight(1f),
-                    onClick = { onOpenQuickLog(effectiveDay) }
-                )
-                QuickEssentialTile(
-                    icon = Icons.Rounded.WaterDrop,
-                    label = "$cupsToday/$goalCups Cups",
-                    tint = Color(0xFF5BAFD6),
-                    modifier = Modifier.weight(1f),
-                    onClick = onIncrementHydration
-                )
-                QuickEssentialTile(
+                ShortcutTile(
                     icon = Icons.Rounded.ChatBubbleOutline,
-                    label = "Check-In",
+                    label = "Check-In Texts",
                     tint = KalaColors.PhaseFollicular,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenCheckInMessages
                 )
-                QuickEssentialTile(
-                    icon = Icons.Rounded.Air,
-                    label = "Breathe",
+                ShortcutTile(
+                    icon = Icons.Rounded.Spa,
+                    label = "Next Phase",
+                    tint = KalaColors.PhaseLuteal,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onSelectPreviewDate(dashboard.prediction.predictedNextStartEpochDay) }
+                )
+                ShortcutTile(
+                    icon = Icons.Rounded.EditNote,
+                    label = "Quick Log",
                     tint = KalaColors.PhaseOvulatory,
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenBreathing
+                    onClick = { onOpenQuickLog(effectiveDay) }
+                )
+                ShortcutTile(
+                    icon = Icons.Rounded.IosShare,
+                    label = "Share Card",
+                    tint = KalaColors.RoseGold,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenShareStudio
                 )
             }
         }
 
-        // 6. Editorial Feeling Forecast + Do/Avoid Cheat-Sheet (updates with timeline date!)
-        item(key = "feeling_forecast") {
-            val tag = when {
-                timeline.isPast -> "Past • ${LocalDate.ofEpochDay(effectiveDay).format(dateFmt)}"
-                timeline.isFuture -> "Future • ${LocalDate.ofEpochDay(effectiveDay).format(dateFmt)}"
-                else -> "Today"
-            }
-            val title = if (dashboard.profile.mode == AppMode.COMPANION) {
-                "How She's Likely Feeling ($tag)"
-            } else {
-                "How You May Feel ($tag)"
-            }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(cardBrush)
-                    .border(0.8.dp, phaseColor.copy(alpha = 0.35f), RoundedCornerShape(22.dp))
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(title, style = MaterialTheme.typography.labelMedium, color = phaseColor, modifier = Modifier.weight(1f))
-                    // Compact Do vs Avoid toggle chip
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(KalaColors.ChipSurface)
-                            .border(0.6.dp, KalaColors.IndigoBorder, RoundedCornerShape(12.dp))
-                            .clickable { showAvoidCheat = !showAvoidCheat }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = if (showAvoidCheat) Icons.Rounded.DoNotDisturbOn else Icons.Rounded.CheckCircleOutline,
-                            contentDescription = null,
-                            tint = if (showAvoidCheat) KalaColors.PhaseMenstrual else KalaColors.PhaseOvulatory,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (showAvoidCheat) "Avoid" else "Do List",
-                            fontSize = 11.sp,
-                            color = if (showAvoidCheat) KalaColors.PhaseMenstrual else KalaColors.PhaseOvulatory
-                        )
-                    }
-                }
-                Text(
-                    text = timeline.feeling.headline,
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 20.sp,
-                    lineHeight = 26.sp,
-                    color = KalaColors.StarlightIvory
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    val items = if (showAvoidCheat) timeline.avoidItems else timeline.doItems
-                    val tint = if (showAvoidCheat) KalaColors.PhaseMenstrual else KalaColors.PhaseOvulatory
-                    items.forEach { item ->
-                        Text(
-                            text = (if (showAvoidCheat) "✕ " else "✓ ") + item,
-                            fontSize = 11.sp,
-                            color = tint,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(tint.copy(alpha = 0.12f))
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-                HorizontalDivider(color = KalaColors.IndigoBorder, thickness = 0.6.dp)
-                EditorialForecastRow("Physical", timeline.feeling.physicalEnergy)
-                HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
-                EditorialForecastRow("Emotional", timeline.feeling.emotionalBandwidth)
-                HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
-                EditorialForecastRow("Focus", timeline.feeling.cognitiveFocus)
-            }
-        }
-
-        // 7. Thoughtful Things to Do (updates dynamically with timeline!)
-        item(key = "thoughtful_actions") {
-            val dateLabel = if (isTimeTraveling) "for ${LocalDate.ofEpochDay(effectiveDay).format(dateFmt)}" else "Today"
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 4.dp)
-                ) {
-                    Icon(Icons.Rounded.FavoriteBorder, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = if (dashboard.profile.mode == AppMode.COMPANION) "Thoughtful Things to Do $dateLabel" else "Gentle Self-Care $dateLabel",
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 19.sp,
-                        color = KalaColors.StarlightIvory
-                    )
-                }
-
-                timeline.actions.forEach { action ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(cardBrush)
-                            .border(0.7.dp, KalaColors.IndigoBorder, RoundedCornerShape(18.dp))
-                            .padding(14.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(top = 4.dp)
-                                .width(3.dp)
-                                .height(36.dp)
-                                .clip(CircleShape)
-                                .background(phaseColor)
-                        )
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text(action.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-                                Text(action.category, style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-                            }
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(action.description, style = MaterialTheme.typography.bodySmall, color = KalaColors.LavenderMuted)
-                        }
-                    }
-                }
-            }
-        }
-
-        // 8. Daily AI Tips, Cycle Science & Life Rhythm
+        // 7. Compact Expandable Daily Insight Strip
         item(key = "daily_wisdom") {
-            DailyWisdomSection(
+            ExpandableDailyInsightCard(
                 dashboard = dashboard,
                 isRefreshing = isRefreshingWisdom,
+                expanded = expandWisdom,
                 cardBrush = cardBrush,
-                onRefresh = onRefreshWisdom,
-                onOpenAiSetup = onOpenAiSetup
+                onToggleExpand = { expandWisdom = !expandWisdom },
+                onRefresh = onRefreshWisdom
             )
         }
 
-        // 9. Quiet Wellness Check-In (only when clinical threshold triggered)
+        // 8. Quiet Wellness Check-In (only when clinical threshold triggers)
         if (dashboard.redFlags.isNotEmpty()) {
             item(key = "red_flag_sentinel") {
                 val topFlag = dashboard.redFlags.first()
@@ -473,14 +550,14 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(KalaColors.PhaseMenstrual.copy(alpha = if (KalaColors.isDark) 0.14f else 0.10f))
-                        .border(0.8.dp, KalaColors.PhaseMenstrual.copy(alpha = 0.5f), RoundedCornerShape(20.dp))
+                        .background(KalaColors.PhaseMenstrual.copy(alpha = if (KalaColors.isDark) 0.16f else 0.10f))
+                        .border(0.8.dp, KalaColors.PhaseMenstrual.copy(alpha = 0.55f), RoundedCornerShape(20.dp))
                         .padding(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Rounded.HealthAndSafety, contentDescription = null, tint = KalaColors.PhaseMenstrual, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Quiet Wellness Check-In", style = MaterialTheme.typography.labelMedium, color = KalaColors.PhaseMenstrual)
+                        Text("Quiet Wellness Watch", style = MaterialTheme.typography.labelMedium, color = KalaColors.PhaseMenstrual)
                     }
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(topFlag.title, style = MaterialTheme.typography.titleMedium)
@@ -493,6 +570,106 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun QuickGlanceSymbolTile(
+    tile: GlanceTileData,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val scale by animateFloatAsState(
+        targetValue = if (selected) 1.04f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "glance_pop"
+    )
+    Column(
+        modifier = modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .clip(RoundedCornerShape(18.dp))
+            .background(
+                if (selected) tile.accent.copy(alpha = if (KalaColors.isDark) 0.22f else 0.16f)
+                else KalaColors.ChipSurface
+            )
+            .border(
+                width = if (selected) 1.2.dp else 0.7.dp,
+                color = if (selected) tile.accent else KalaColors.IndigoBorder,
+                shape = RoundedCornerShape(18.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(text = tile.emoji, fontSize = 20.sp)
+        Text(
+            text = tile.label,
+            fontSize = 10.sp,
+            color = KalaColors.LavenderDim,
+            maxLines = 1
+        )
+        Text(
+            text = tile.badge,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = if (selected) tile.accent else KalaColors.StarlightIvory,
+            maxLines = 1,
+            textAlign = TextAlign.Center
+        )
+    }
+}
+
+@Composable
+private fun ExpandedGlanceCard(
+    tile: GlanceTileData,
+    onAskAi: () -> Unit,
+    onClose: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(KalaColors.IndigoCard)
+            .border(0.9.dp, tile.accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "${tile.emoji} ${tile.label} • ${tile.badge}",
+                fontFamily = KalaDisplayFont,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = tile.accent
+            )
+            Text(
+                text = "Hide",
+                fontSize = 11.sp,
+                color = KalaColors.LavenderDim,
+                modifier = Modifier.clickable(onClick = onClose)
+            )
+        }
+        Text(
+            text = tile.detail,
+            style = MaterialTheme.typography.bodySmall,
+            color = KalaColors.StarlightIvory
+        )
+        Text(
+            text = "Ask AI for deeper ideas →",
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = KalaColors.RoseGold,
+            modifier = Modifier.clickable(onClick = onAskAi)
+        )
     }
 }
 
@@ -516,6 +693,7 @@ private fun HormoneTimelineSliderCard(
     val totalDays = curve.size.coerceAtLeast(2)
     val sliderOffset = (effectiveDay - todayDay).toFloat().coerceIn(-60f, 60f)
     val activeStart = dashboard.prediction.activeCycleStartEpochDay ?: (todayDay - dashboard.prediction.currentCycleDay + 1)
+    val nextPhaseDateStr = LocalDate.ofEpochDay(dashboard.prediction.predictedNextStartEpochDay).format(dateFmt)
 
     Column(
         modifier = Modifier
@@ -530,7 +708,6 @@ private fun HormoneTimelineSliderCard(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // Header + Back to Today pill
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -539,26 +716,32 @@ private fun HormoneTimelineSliderCard(
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                 Icon(Icons.Rounded.CalendarToday, contentDescription = null, tint = phaseColor, modifier = Modifier.size(15.dp))
                 Spacer(modifier = Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = when {
-                            timeline.isPast -> "Past Log • ${LocalDate.ofEpochDay(effectiveDay).format(fullDateFmt)}"
-                            timeline.isFuture -> "Future Forecast • ${LocalDate.ofEpochDay(effectiveDay).format(fullDateFmt)}"
-                            else -> "Hormone Rhythm • Today"
-                        },
-                        style = MaterialTheme.typography.labelMedium,
-                        color = phaseColor
-                    )
-                    Text(
-                        text = "E ${(timeline.hormonePoint.estrogenNormalized * 100).roundToInt()}% • P ${(timeline.hormonePoint.progesteroneNormalized * 100).roundToInt()}% • LH ${(timeline.hormonePoint.lhNormalized * 100).roundToInt()}%",
-                        fontSize = 11.sp,
-                        color = KalaColors.LavenderMuted
-                    )
+                AnimatedContent(
+                    targetState = Triple(timeline.isPast, timeline.isFuture, effectiveDay),
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "timeline_title"
+                ) { (isPast, isFuture, day) ->
+                    Column {
+                        Text(
+                            text = when {
+                                isPast -> "Past • ${LocalDate.ofEpochDay(day).format(fullDateFmt)}"
+                                isFuture -> "Forecast • ${LocalDate.ofEpochDay(day).format(fullDateFmt)}"
+                                else -> "Hormone Rhythm • Today"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = phaseColor
+                        )
+                        Text(
+                            text = "E ${(timeline.hormonePoint.estrogenNormalized * 100).roundToInt()}% • P ${(timeline.hormonePoint.progesteroneNormalized * 100).roundToInt()}% • LH ${(timeline.hormonePoint.lhNormalized * 100).roundToInt()}%",
+                            fontSize = 11.sp,
+                            color = KalaColors.LavenderMuted
+                        )
+                    }
                 }
             }
             AnimatedVisibility(visible = isTimeTraveling, enter = fadeIn(), exit = fadeOut()) {
                 Text(
-                    text = "Back to Today",
+                    text = "Today",
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = KalaColors.OnAccent,
@@ -566,18 +749,17 @@ private fun HormoneTimelineSliderCard(
                         .clip(RoundedCornerShape(10.dp))
                         .background(KalaColors.RoseGold)
                         .clickable { onSelectDay(null) }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
         }
 
-        // Cached Spline Chart with live scrub cursor
         if (curve.isNotEmpty()) {
             val activeCycleDay = timeline.cycleDay.coerceIn(1, totalDays)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(126.dp)
+                    .height(118.dp)
                     .pointerInput(totalDays, activeStart) {
                         detectTapGestures { offset ->
                             val frac = (offset.x / size.width).coerceIn(0f, 1f)
@@ -605,7 +787,6 @@ private fun HormoneTimelineSliderCard(
                 val lhColor = KalaColors.PhaseFollicular
                 val gridColor = KalaColors.IndigoBorder.copy(alpha = 0.4f)
 
-                // GPU-cached static splines & area gradients
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -644,8 +825,8 @@ private fun HormoneTimelineSliderCard(
                             val (estLine, estFill) = buildSpline { it.estrogenNormalized }
                             val (progLine, progFill) = buildSpline { it.progesteroneNormalized }
                             val (lhLine, _) = buildSpline { it.lhNormalized }
-                            val estBrush = Brush.verticalGradient(listOf(estColor.copy(alpha = 0.22f), Color.Transparent), padTop, baseLineY)
-                            val progBrush = Brush.verticalGradient(listOf(progColor.copy(alpha = 0.20f), Color.Transparent), padTop, baseLineY)
+                            val estBrush = Brush.verticalGradient(listOf(estColor.copy(alpha = 0.25f), Color.Transparent), padTop, baseLineY)
+                            val progBrush = Brush.verticalGradient(listOf(progColor.copy(alpha = 0.22f), Color.Transparent), padTop, baseLineY)
 
                             onDrawBehind {
                                 listOf(0.33f, 0.66f).forEach { frac ->
@@ -654,14 +835,13 @@ private fun HormoneTimelineSliderCard(
                                 }
                                 drawPath(estFill, estBrush)
                                 drawPath(progFill, progBrush)
-                                drawPath(estLine, estColor, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
-                                drawPath(progLine, progColor, style = Stroke(2.2.dp.toPx(), cap = StrokeCap.Round))
-                                drawPath(lhLine, lhColor, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round))
+                                drawPath(estLine, estColor, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round))
+                                drawPath(progLine, progColor, style = Stroke(2.4.dp.toPx(), cap = StrokeCap.Round))
+                                drawPath(lhLine, lhColor, style = Stroke(2.0.dp.toPx(), cap = StrokeCap.Round))
                             }
                         }
                 )
 
-                // Ultra-light live cursor overlay
                 val cursorColor = phaseColor
                 val dotCore = KalaColors.StarlightIvory
                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -674,18 +854,17 @@ private fun HormoneTimelineSliderCard(
                         color = cursorColor.copy(alpha = 0.85f),
                         start = Offset(cursorX, 0f),
                         end = Offset(cursorX, size.height),
-                        strokeWidth = 1.4.dp.toPx(),
+                        strokeWidth = 1.5.dp.toPx(),
                         pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f))
                     )
                     curve.getOrNull(activeCycleDay - 1)?.let { pt ->
                         val estY = padTop + chartH * (1f - pt.estrogenNormalized)
-                        drawCircle(cursorColor.copy(alpha = 0.34f), radius = 8.dp.toPx(), center = Offset(cursorX, estY))
-                        drawCircle(dotCore, radius = 3.6.dp.toPx(), center = Offset(cursorX, estY))
+                        drawCircle(cursorColor.copy(alpha = 0.36f), radius = 8.dp.toPx(), center = Offset(cursorX, estY))
+                        drawCircle(dotCore, radius = 3.8.dp.toPx(), center = Offset(cursorX, estY))
                     }
                 }
             }
 
-            // Cycle date tick labels beneath spline
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -697,7 +876,6 @@ private fun HormoneTimelineSliderCard(
             }
         }
 
-        // Unified sleek ±60-day Past ↔ Today ↔ Future Date Slider (no blocky M3 bar!)
         val sliderFrac = ((sliderOffset + 60f) / 120f).coerceIn(0f, 1f)
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(
@@ -705,13 +883,13 @@ private fun HormoneTimelineSliderCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text("-60d Past", fontSize = 10.sp, color = KalaColors.LavenderDim)
-                Text("Slide to Time-Travel", fontSize = 10.sp, color = KalaColors.LavenderDim)
+                Text("Next phase ~$nextPhaseDateStr", fontSize = 10.sp, color = KalaColors.RoseGold)
                 Text("+60d Future", fontSize = 10.sp, color = KalaColors.LavenderDim)
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(28.dp)
+                    .height(26.dp)
                     .pointerInput(todayDay) {
                         detectTapGestures { offset ->
                             val frac = (offset.x / size.width).coerceIn(0f, 1f)
@@ -736,6 +914,7 @@ private fun HormoneTimelineSliderCard(
                 contentAlignment = Alignment.Center
             ) {
                 val trackBg = KalaColors.IndigoBorder
+                val tickCol = KalaColors.LavenderMuted.copy(alpha = 0.55f)
                 val coreDot = KalaColors.StarlightIvory
                 Canvas(modifier = Modifier.fillMaxWidth().height(20.dp)) {
                     val cy = size.height / 2f
@@ -743,21 +922,16 @@ private fun HormoneTimelineSliderCard(
                     val usableW = (size.width - pad * 2f).coerceAtLeast(1f)
                     val centerX = pad + usableW * 0.5f
                     val thumbX = pad + usableW * sliderFrac
-                    // Delicate hairline track
                     drawLine(trackBg, Offset(pad, cy), Offset(pad + usableW, cy), 3.dp.toPx(), cap = StrokeCap.Round)
-                    // Today center anchor tick
-                    drawLine(KalaColors.LavenderMuted.copy(alpha = 0.55f), Offset(centerX, cy - 6.dp.toPx()), Offset(centerX, cy + 6.dp.toPx()), 1.4.dp.toPx())
-                    // Active segment from Today -> selected date
+                    drawLine(tickCol, Offset(centerX, cy - 6.dp.toPx()), Offset(centerX, cy + 6.dp.toPx()), 1.4.dp.toPx())
                     drawLine(phaseColor, Offset(centerX, cy), Offset(thumbX, cy), 3.2.dp.toPx(), cap = StrokeCap.Round)
-                    // Luminous pearl thumb
-                    drawCircle(phaseColor.copy(alpha = 0.30f), radius = 10.dp.toPx(), center = Offset(thumbX, cy))
+                    drawCircle(phaseColor.copy(alpha = 0.34f), radius = 10.dp.toPx(), center = Offset(thumbX, cy))
                     drawCircle(phaseColor, radius = 6.2.dp.toPx(), center = Offset(thumbX, cy))
                     drawCircle(coreDot, radius = 2.6.dp.toPx(), center = Offset(thumbX, cy))
                 }
             }
         }
 
-        // Quick Timeline Pills
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -770,7 +944,7 @@ private fun HormoneTimelineSliderCard(
                 "Today" to todayDay,
                 "+3d" to (todayDay + 3),
                 "+7d" to (todayDay + 7),
-                "Next Tide" to dashboard.prediction.predictedNextStartEpochDay
+                "Next Phase" to dashboard.prediction.predictedNextStartEpochDay
             )
             quickDates.forEach { (lbl, dayVal) ->
                 val active = effectiveDay == dayVal
@@ -792,25 +966,20 @@ private fun HormoneTimelineSliderCard(
                 color = KalaColors.PhaseOvulatory,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .background(KalaColors.PhaseOvulatory.copy(alpha = 0.12f))
-                    .border(0.6.dp, KalaColors.PhaseOvulatory.copy(alpha = 0.4f), RoundedCornerShape(12.dp))
+                    .background(KalaColors.PhaseOvulatory.copy(alpha = 0.14f))
+                    .border(0.6.dp, KalaColors.PhaseOvulatory.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
                     .clickable(onClick = onOpenDatePicker)
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
 
-        Text(
-            text = timeline.contextCue,
-            style = MaterialTheme.typography.bodySmall,
-            color = KalaColors.LavenderMuted
-        )
-
         if (isTimeTraveling) {
             val dateStr = LocalDate.ofEpochDay(effectiveDay).format(fullDateFmt)
             Text(
-                text = "Ask AI how to plan for $dateStr →",
+                text = "Ask AI to plan for $dateStr →",
                 style = MaterialTheme.typography.bodySmall,
                 color = KalaColors.PhaseOvulatory,
+                fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable { onAskAboutDay(dateStr) }
             )
         }
@@ -818,7 +987,7 @@ private fun HormoneTimelineSliderCard(
 }
 
 @Composable
-private fun QuickEssentialTile(
+private fun ShortcutTile(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     tint: Color,
@@ -836,29 +1005,31 @@ private fun QuickEssentialTile(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(imageVector = icon, contentDescription = label, tint = tint, modifier = Modifier.size(18.dp))
-        Text(text = label, fontSize = 10.5.sp, color = KalaColors.StarlightIvory, maxLines = 1)
+        Text(text = label, fontSize = 10.sp, color = KalaColors.StarlightIvory, maxLines = 1, textAlign = TextAlign.Center)
     }
 }
 
 @Composable
-private fun DailyWisdomSection(
+private fun ExpandableDailyInsightCard(
     dashboard: KalaDashboardSnapshot,
     isRefreshing: Boolean,
+    expanded: Boolean,
     cardBrush: Brush,
-    onRefresh: () -> Unit,
-    onOpenAiSetup: () -> Unit
+    onToggleExpand: () -> Unit,
+    onRefresh: () -> Unit
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val wisdom = dashboard.dailyWisdom
-    val tabs = listOf("Today's Tip", "Cycle Fact", "Life & Rhythm")
+    val tabs = listOf("Tip", "Science", "Rhythm")
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(cardBrush)
-            .border(0.8.dp, KalaColors.IndigoBorder, RoundedCornerShape(22.dp))
-            .padding(16.dp)
+            .border(0.8.dp, KalaColors.IndigoBorder, RoundedCornerShape(20.dp))
+            .clickable(onClick = onToggleExpand)
+            .padding(14.dp)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -866,72 +1037,79 @@ private fun DailyWisdomSection(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.PhaseFollicular, modifier = Modifier.size(17.dp))
+                Text("✨", fontSize = 15.sp)
                 Spacer(modifier = Modifier.width(8.dp))
                 Column {
                     Text(
-                        text = "Daily AI Tips & Science",
-                        fontFamily = FontFamily.Serif,
-                        fontSize = 18.sp,
+                        text = "Daily Tip & Science Fact",
+                        fontFamily = KalaDisplayFont,
+                        fontSize = 16.sp,
                         color = KalaColors.StarlightIvory
                     )
-                    Text(wisdom.sourceLabel, fontSize = 11.sp, color = KalaColors.LavenderDim)
+                    if (!expanded) {
+                        Text(
+                            text = wisdom.todayTip,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1
+                        )
+                    }
                 }
             }
-
             if (isRefreshing) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = KalaColors.RoseGold)
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = KalaColors.RoseGold)
             } else {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(KalaColors.ChipSurface)
-                        .border(0.6.dp, KalaColors.IndigoBorder, RoundedCornerShape(14.dp))
-                        .clickable(onClick = onRefresh)
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Refresh, contentDescription = "Refresh AI Wisdom", tint = KalaColors.RoseGold, modifier = Modifier.size(14.dp))
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Refresh", fontSize = 11.sp, color = KalaColors.RoseGold)
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            tabs.forEachIndexed { idx, label ->
-                val active = selectedTab == idx
-                Text(
-                    text = label,
-                    fontSize = 12.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (active) KalaColors.OnAccent else KalaColors.LavenderMuted,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) KalaColors.RoseGold else KalaColors.ChipSurface)
-                        .clickable { selectedTab = idx }
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                Icon(
+                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    contentDescription = null,
+                    tint = KalaColors.RoseGold
                 )
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
-        val activeBody = when (selectedTab) {
-            0 -> wisdom.todayTip
-            1 -> wisdom.cycleFact
-            else -> wisdom.lifeRhythmInsight
-        }
-        Text(text = activeBody, style = MaterialTheme.typography.bodyMedium, color = KalaColors.StarlightIvory)
-
-        if (!dashboard.settings.cloudAiEnabled) {
-            Spacer(modifier = Modifier.height(10.dp))
-            Text(
-                text = "Link a free Gemini or OpenAI key for live AI-generated daily facts & tips →",
-                style = MaterialTheme.typography.bodySmall,
-                color = KalaColors.RoseGold,
-                modifier = Modifier.clickable(onClick = onOpenAiSetup)
-            )
+        AnimatedVisibility(visible = expanded) {
+            Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        tabs.forEachIndexed { idx, label ->
+                            val active = selectedTab == idx
+                            Text(
+                                text = label,
+                                fontSize = 11.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                color = if (active) KalaColors.OnAccent else KalaColors.LavenderMuted,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) KalaColors.RoseGold else KalaColors.ChipSurface)
+                                    .clickable { selectedTab = idx }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(KalaColors.ChipSurface)
+                            .clickable(onClick = onRefresh)
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = "Refresh", tint = KalaColors.RoseGold, modifier = Modifier.size(13.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Refresh", fontSize = 10.5.sp, color = KalaColors.RoseGold)
+                    }
+                }
+                val body = when (selectedTab) {
+                    0 -> wisdom.todayTip
+                    1 -> wisdom.cycleFact
+                    else -> wisdom.lifeRhythmInsight
+                }
+                Text(text = body, style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+                Text(text = wisdom.sourceLabel, fontSize = 10.sp, color = KalaColors.LavenderDim)
+            }
         }
     }
 }
@@ -954,27 +1132,5 @@ private fun HeaderIconButton(
         contentAlignment = Alignment.Center
     ) {
         Icon(imageVector = icon, contentDescription = desc, tint = tint, modifier = Modifier.size(18.dp))
-    }
-}
-
-@Composable
-private fun EditorialForecastRow(label: String, text: String) {
-    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
-        Text(
-            text = label.uppercase(),
-            fontSize = 10.sp,
-            letterSpacing = 0.8.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = KalaColors.LavenderDim,
-            modifier = Modifier
-                .width(74.dp)
-                .padding(top = 3.dp)
-        )
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = KalaColors.StarlightIvory,
-            modifier = Modifier.weight(1f)
-        )
     }
 }

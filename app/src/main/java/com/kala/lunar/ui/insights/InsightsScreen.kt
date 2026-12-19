@@ -95,8 +95,9 @@ fun InsightsScreen(
             Column {
                 Text(
                     text = "Hormone & Cycle Insights",
-                    fontFamily = FontFamily.Serif,
-                    fontSize = 24.sp,
+                    fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 25.sp,
                     color = KalaColors.StarlightIvory
                 )
                 Text(

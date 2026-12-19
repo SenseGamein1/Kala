@@ -70,13 +70,15 @@ import javax.inject.Singleton
 data class CalendarMonthData(
     val yearMonthKey: Int,
     val title: String,
+    val monthSummary: String,
     val firstDayOffset: Int,
     val epochDays: LongArray,
     val dayNumbers: IntArray,
     val phaseFractions: FloatArray,
-    val menstrualFlags: BooleanArray,
+    val menstrualActualFlags: BooleanArray,
+    val menstrualPredictedFlags: BooleanArray,
     val fertileFlags: BooleanArray,
-    val noteFlags: ByteArray // 0 = none, 1 = note/symptom, 2 = clot
+    val noteFlags: ByteArray // 0 = none, 1 = note/symptom, 2 = clot, 3 = pre-bleed spotting/cramps
 )
 
 @Immutable
@@ -198,25 +200,50 @@ class KalaRepository @Inject constructor(
         logsByDay: Map<Long, DailyLogRecord>,
         prediction: CyclePrediction
     ): List<CalendarMonthData> {
-        val menstrualDays = HashSet<Long>()
-        val bleedLen = prediction.expectedBleedLength
-        cycles.forEach { cycle ->
+        val actualMenstrualDays = HashSet<Long>()
+        val predictedMenstrualDays = HashSet<Long>()
+        val fertileDays = HashSet<Long>()
+        val bleedLen = prediction.expectedBleedLength.coerceIn(2, 9)
+        val expectedLen = prediction.expectedCycleLength.coerceIn(21, 45)
+        val sortedCycles = cycles.sortedBy { it.startEpochDay }
+
+        // 1. Mark ALL recorded past/current cycles (solid crimson ribbon + fertile halo inside each cycle!)
+        for (i in sortedCycles.indices) {
+            val cycle = sortedCycles[i]
             val end = cycle.bleedEndEpochDay ?: (cycle.startEpochDay + bleedLen - 1)
-            for (d in cycle.startEpochDay..end) menstrualDays.add(d)
+            for (d in cycle.startEpochDay..end) actualMenstrualDays.add(d)
+
+            val nextStart = sortedCycles.getOrNull(i + 1)?.startEpochDay
+            val span = if (nextStart != null && (nextStart - cycle.startEpochDay) in 20..50) {
+                (nextStart - cycle.startEpochDay).toInt()
+            } else expectedLen
+            val ovDay = cycle.startEpochDay + (span - 14).coerceIn(bleedLen + 3, span - 7)
+            for (d in (ovDay - 4)..(ovDay + 1)) fertileDays.add(d)
         }
+
+        // 2. Keep EVERY actual logged non-spotting bleed day remembered across all months
         logsByDay.values.forEach { log ->
             if (!log.isPreBleedSpotting &&
                 (log.flow == FlowIntensity.LIGHT || log.flow == FlowIntensity.MEDIUM || log.flow == FlowIntensity.HEAVY)
             ) {
-                menstrualDays.add(log.epochDay)
+                actualMenstrualDays.add(log.epochDay)
             }
         }
-        val predStart = prediction.predictedNextStartEpochDay
-        for (d in predStart until (predStart + bleedLen)) menstrualDays.add(d)
-        val fertileRange = prediction.fertileStartEpochDay..prediction.fertileEndEpochDay
+
+        // 3. Project future predicted period ribbons & fertile windows across the next 6 cycles!
+        var nextPredStart = prediction.predictedNextStartEpochDay
+        for (step in 0 until 6) {
+            for (d in nextPredStart until (nextPredStart + bleedLen)) {
+                if (d !in actualMenstrualDays) predictedMenstrualDays.add(d)
+            }
+            val ovDay = nextPredStart + (expectedLen - 14).coerceIn(bleedLen + 3, expectedLen - 7)
+            for (d in (ovDay - 4)..(ovDay + 1)) fertileDays.add(d)
+            nextPredStart += expectedLen
+        }
 
         val currentYm = YearMonth.from(LocalDate.ofEpochDay(todayEpochDay))
         val fmt = DateTimeFormatter.ofPattern("MMMM yyyy")
+        val shortFmt = DateTimeFormatter.ofPattern("MMM d")
 
         return (-9..5).map { offset ->
             val ym = currentYm.plusMonths(offset.toLong())
@@ -224,9 +251,15 @@ class KalaRepository @Inject constructor(
             val epochDays = LongArray(len)
             val dayNumbers = IntArray(len)
             val phaseFractions = FloatArray(len)
-            val menstrualFlags = BooleanArray(len)
+            val menstrualActualFlags = BooleanArray(len)
+            val menstrualPredictedFlags = BooleanArray(len)
             val fertileFlags = BooleanArray(len)
             val noteFlags = ByteArray(len)
+
+            var actualCount = 0
+            var predStartInMonth: Long? = null
+            var predEndInMonth: Long? = null
+            var loggedCount = 0
 
             for (i in 0 until len) {
                 val dayNum = i + 1
@@ -238,24 +271,47 @@ class KalaRepository @Inject constructor(
                     longitudeDeg = profile.longitude,
                     timeZoneOffsetHours = profile.timeZoneOffsetHours
                 ).phaseFraction.toFloat()
-                menstrualFlags[i] = eDay in menstrualDays
-                fertileFlags[i] = eDay in fertileRange
+                val isActual = eDay in actualMenstrualDays
+                val isPred = !isActual && eDay in predictedMenstrualDays
+                menstrualActualFlags[i] = isActual
+                menstrualPredictedFlags[i] = isPred
+                fertileFlags[i] = eDay in fertileDays
+                if (isActual) actualCount++
+                if (isPred) {
+                    if (predStartInMonth == null) predStartInMonth = eDay
+                    predEndInMonth = eDay
+                }
                 val log = logsByDay[eDay]
+                if (log != null) loggedCount++
                 noteFlags[i] = when {
                     log != null && log.clotCount > 0 -> 2
-                    log != null && (log.crampIntensity > 0 || log.moodTags.isNotEmpty() || log.notes.isNotBlank() || log.isPreBleedSpotting) -> 1
+                    log != null && log.isPreBleedSpotting -> 3
+                    log != null && (log.crampIntensity > 0 || log.moodTags.isNotEmpty() || log.notes.isNotBlank()) -> 1
                     else -> 0
+                }
+            }
+
+            val summary = buildString {
+                if (actualCount > 0) append("$actualCount bleed day(s)")
+                else if (predStartInMonth != null && predEndInMonth != null) {
+                    append("Est. ${LocalDate.ofEpochDay(predStartInMonth).format(shortFmt)}–${LocalDate.ofEpochDay(predEndInMonth).dayOfMonth}")
+                }
+                if (loggedCount > 0) {
+                    if (isNotEmpty()) append(" • ")
+                    append("$loggedCount log(s)")
                 }
             }
 
             CalendarMonthData(
                 yearMonthKey = ym.year * 12 + ym.monthValue,
                 title = ym.format(fmt),
+                monthSummary = summary,
                 firstDayOffset = ym.atDay(1).dayOfWeek.value - 1,
                 epochDays = epochDays,
                 dayNumbers = dayNumbers,
                 phaseFractions = phaseFractions,
-                menstrualFlags = menstrualFlags,
+                menstrualActualFlags = menstrualActualFlags,
+                menstrualPredictedFlags = menstrualPredictedFlags,
                 fertileFlags = fertileFlags,
                 noteFlags = noteFlags
             )
@@ -558,6 +614,34 @@ class KalaRepository @Inject constructor(
         key: String,
         customBaseUrl: String = ""
     ): Result<List<String>> = cloudAiClient.fetchAvailableModels(provider, key, customBaseUrl)
+
+    fun pickBestModel(provider: AiProvider, available: List<String>): String =
+        cloudAiClient.selectBestModel(provider, available)
+
+    suspend fun enhanceQuickGlanceWithAi(
+        snapshot: KalaDashboardSnapshot,
+        targetPrediction: CyclePrediction
+    ): Result<Map<String, Pair<String, String>>> {
+        val s = snapshot.settings
+        val apiKey = when (s.aiProvider) {
+            AiProvider.GEMINI -> s.geminiApiKey
+            AiProvider.OPENAI -> s.openAiApiKey
+            AiProvider.OPENROUTER -> s.openRouterApiKey
+        }
+        if (!s.cloudAiEnabled || apiKey.isBlank()) {
+            return Result.failure(IllegalStateException("Cloud AI not configured"))
+        }
+        return cloudAiClient.generateQuickGlanceInsights(
+            provider = s.aiProvider,
+            apiKey = apiKey,
+            modelId = s.aiModelId,
+            customBaseUrl = s.customAiBaseUrl,
+            prediction = targetPrediction,
+            profile = snapshot.profile,
+            todayLog = snapshot.logsByDay[snapshot.todayEpochDay],
+            lunar = snapshot.lunarToday
+        )
+    }
 
     suspend fun testCloudAiConnection(
         provider: AiProvider,

@@ -202,7 +202,10 @@ fun ShareSummaryStudioSheet(
                 ToggleRow("\"What Helps at Home\" Guidance Card", options.includeComfortTips) {
                     onUpdateOptions { o -> o.copy(includeComfortTips = it) }
                 }
-                ToggleRow("Current Cycle Day & Next Window", options.includeCurrentDayAndWindow) {
+                ToggleRow("Today's Cycle & Hormone Graph", options.includeHormoneGraph) {
+                    onUpdateOptions { o -> o.copy(includeHormoneGraph = it) }
+                }
+                ToggleRow("Next Phase Window & Bleed Start Date", options.includeCurrentDayAndWindow) {
                     onUpdateOptions { o -> o.copy(includeCurrentDayAndWindow = it) }
                 }
                 ToggleRow("Detailed Symptom & Clot Log (Doctor View)", options.includeSymptomClotLog) {

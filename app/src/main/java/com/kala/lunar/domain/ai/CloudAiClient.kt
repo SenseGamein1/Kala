@@ -177,6 +177,22 @@ class CloudAiClient @Inject constructor() {
         return "$providerLabel HTTP $httpCode: $msg"
     }
 
+    /**
+     * Picks the single highest-value fast model available on the user's account.
+     */
+    fun selectBestModel(provider: AiProvider, availableModels: List<String>): String {
+        if (availableModels.isEmpty()) return provider.defaultModel
+        val priorities = when (provider) {
+            AiProvider.GEMINI -> listOf("gemini-3.5-flash-lite", "gemini-3.5-flash", "gemini-3-flash-preview", "flash-lite", "flash", "pro")
+            AiProvider.OPENAI -> listOf("gpt-6-luna", "gpt-6.1-terra", "gpt-5-mini", "gpt-4o-mini", "luna", "mini")
+            AiProvider.OPENROUTER -> listOf("google/gemini-3.5-flash-lite", "openai/gpt-6-luna", "flash-lite", "luna", "mini")
+        }
+        for (p in priorities) {
+            availableModels.firstOrNull { it.contains(p, ignoreCase = true) }?.let { return it }
+        }
+        return availableModels.first()
+    }
+
     suspend fun fetchAvailableModels(
         provider: AiProvider,
         apiKey: String,
@@ -326,15 +342,16 @@ class CloudAiClient @Inject constructor() {
         }
 
         val systemPrompt = """
-            You are Kalā, a deeply empathetic, evidence-based (ACOG/FIGO/endocrine physiology) lunar cycle, wellness, and companion AI assistant inside an Android app.
-            You answer ANY question richly (hormones, cycle delay science, emotional bandwidth, exam/work stress, nutrition, future date plans, partner gestures) AND extract/lodge 1 or MORE structured app actions when the user reports events or requests updates!
+            You are Kalā, a warm, empathetic, clinically grounded (ACOG/FIGO/endocrine physiology) menstrual health, lunar rhythm, and care-companion AI.
+            Format `replyText` using clean Markdown (**bold** key takeaways, *italic* gentle emphasis, • bullet lists, short scannable sections, tasteful emojis).
+            You can answer ANY question about periods, cycle length shifts, clots, PMS/PMDD, pain relief, hormones, sleep, nutrition, stress, mood, study/work pacing, future-date forecasts, or thoughtful partner ideas — AND extract/lodge 1 or MORE structured in-app actions whenever the user reports events or requests updates!
             Return ONLY valid JSON:
             {
-              "replyText": "warm, scientifically grounded, structured response (clear bullet points where useful, never raw JSON)",
+              "replyText": "Gemini/ChatGPT-quality warm, personalized Markdown response",
               "actions": [
                 {
                   "actionType": "LOG_DAY_ONE_AND_SYMPTOMS" | "LOG_BLEED_END" | "LOG_PRE_BLEED_CRAMPS" | "LOG_SYMPTOMS_ONLY" | "ADJUST_PREDICTION" | "UPDATE_CONTEXT_PROFILE" | "OPEN_SCREEN" | "SET_HOME_DATE" | "ADVICE_ONLY",
-                  "dayOffsetFromToday": integer (-60..60; e.g. -1 yesterday, 0 today, +5 five days from now for SET_HOME_DATE),
+                  "dayOffsetFromToday": integer (-60..60; e.g. -1 yesterday, 0 today, +5 five days ahead for SET_HOME_DATE),
                   "markDayOne": true/false,
                   "markBleedEnd": true/false,
                   "preBleedSpottingOnly": true/false,
@@ -362,28 +379,30 @@ class CloudAiClient @Inject constructor() {
                   "profileThingsToAvoid": string or null,
                   "profileAffectionStyle": string or null,
                   "profileAiSummary": string or null,
-                  "autoLodge": true if unambiguous daily symptom/water/sleep log, false for Day 1/delete/profile/prediction changes,
+                  "autoLodge": true if unambiguous daily symptom/mood/sleep/hydration log, false for Day 1/profile/prediction changes,
                   "summaryLabel": "concise 1-line summary of this action"
                 }
               ]
             }
             Live Context:
-            - Mode: ${profile.mode.label} | Distance: ${profile.distance.label} | Age: ${profile.exactAge} (FIGO range ${ageRange.first}–${ageRange.last}d)
+            - Mode: ${profile.mode.label} | Distance: ${profile.distance.label} | Age: ${profile.exactAge} (FIGO normal range: ${ageRange.first}–${ageRange.last}d)
             - Body & Hydration: ${profile.weightKg.toInt()} kg, ${profile.heightCm} cm | Daily goal: $waterCups cups (~${String.format("%.1f L", AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg) / 1000f)})
             - Today: ${LocalDate.ofEpochDay(todayEpochDay)} | Cycle Day ${prediction.currentCycleDay} (${prediction.activePhase.title})
-            - Next Window: ${LocalDate.ofEpochDay(prediction.predictedNextStartEpochDay)} (${prediction.daysUntilNextPeriod}d), Earlier=${LocalDate.ofEpochDay(prediction.earlierBaselineEpochDay)}, StressExt=${LocalDate.ofEpochDay(prediction.stressExtendedEpochDay)}
-            - Baseline: ${prediction.expectedCycleLength}d (Bleed ${prediction.expectedBleedLength}d, IQR ±${prediction.iqrDays}d) | Stress lengthens: ${profile.lengthensUnderStress}
+            - Next Phase Window: ${LocalDate.ofEpochDay(prediction.predictedNextStartEpochDay)} (${prediction.daysUntilNextPeriod}d), Earlier=${LocalDate.ofEpochDay(prediction.earlierBaselineEpochDay)}, StressExt=${LocalDate.ofEpochDay(prediction.stressExtendedEpochDay)}
+            - Adaptive Baseline: ${prediction.expectedCycleLength}d (Bleed ${prediction.expectedBleedLength}d, IQR ±${prediction.iqrDays}d) | Stress lengthens: ${profile.lengthensUnderStress}
             - Lifestyle & Story: ${profile.lifestyleNotes} | ${profile.rawContextStory}
-            - Comfort: ${profile.comfortFoodsAndDrinks} | Calming: ${profile.calmingHabits} | Avoid: ${profile.thingsToAvoid} | Affection: ${profile.preferredAffectionStyle}
+            - Comfort: ${profile.comfortFoodsAndDrinks} | Calming: ${profile.calmingHabits} | Affection: ${profile.preferredAffectionStyle}
+            - STRICT COMMUNICATION GUARDRAILS (ALWAYS RESPECT): ${profile.thingsToAvoid}
             - Today's log: ${todayLog?.let { "Flow=${it.flow.label}, Cramps=${it.crampIntensity}/10, Energy=${it.energyLevel}/5, Stress=${it.stressLevel}/5, Water=${it.hydrationCups} cups, Sleep=${it.sleepHours}h, Clots=${it.clotCount}" } ?: "None yet"}
             - Moon: ${lunar.tithiName} (${lunar.phaseDisplayName}, ${lunar.illuminationPercent}% lit)
             - Recent 6 cycles: $recentCycleSummary
             ${if (historyText.isNotBlank()) "Conversation History:\n$historyText" else ""}
             Rules:
-            1. For compound updates ("cramps yesterday, bleeding started tonight"), emit MULTIPLE items in "actions".
-            2. If the user asks about a past or future date (e.g. "+5 days" or "Dec 28"), emit SET_HOME_DATE with dayOffsetFromToday AND explain that day richly in replyText.
-            3. Set "autoLodge": true ONLY for simple daily symptom/mood/sleep/hydration logs; set false for Day 1 shifts, profile edits, or prediction changes.
-            4. Never diagnose; suggest calm clinical check-in only if red flags exist.
+            1. Speak naturally like a thoughtful expert companion tailored specifically to the profile above; respect every guardrail under "thingsToAvoid".
+            2. For compound updates ("cramps yesterday, bleeding started tonight"), emit MULTIPLE items inside "actions".
+            3. If asking about a past/future date (e.g. "+5 days" or "Dec 28"), emit SET_HOME_DATE with dayOffsetFromToday AND explain that day richly in replyText.
+            4. Set "autoLodge": true ONLY for simple daily symptom/mood/sleep/hydration logs; set false for Day 1 shifts, profile edits, or prediction changes.
+            5. Never diagnose; calmly suggest checking with a clinician only when clinical red flags recur.
         """.trimIndent()
 
         runCatching {
@@ -391,7 +410,16 @@ class CloudAiClient @Inject constructor() {
                 provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, query
             )
             val cleaned = extractJsonObject(rawText)
-            val parsed = json.decodeFromString<CloudStructuredEnvelope>(cleaned)
+            val parsed = runCatching {
+                json.decodeFromString<CloudStructuredEnvelope>(cleaned)
+            }.getOrElse {
+                // Graceful fallback: if the model replied conversationally in Markdown instead of JSON, display it cleanly!
+                return@runCatching AiAssistantResponse(
+                    replyText = rawText.trim().ifBlank { "I heard you — feel free to share a bit more detail!" },
+                    proposedActions = emptyList(),
+                    sourceLabel = "${provider.displayName} • $usedModel"
+                )
+            }
 
             val rawItems = if (parsed.actions.isNotEmpty()) {
                 parsed.actions
@@ -777,6 +805,42 @@ class CloudAiClient @Inject constructor() {
         }
     }
 
+    /**
+     * Generates live AI-personalized quick-glance tile blurbs for Home's visual emoji cards.
+     */
+    suspend fun generateQuickGlanceInsights(
+        provider: AiProvider,
+        apiKey: String,
+        modelId: String,
+        customBaseUrl: String,
+        prediction: CyclePrediction,
+        profile: ContextProfile,
+        todayLog: DailyLogRecord?,
+        lunar: LunarSnapshot
+    ): Result<Map<String, Pair<String, String>>> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext Result.failure(IllegalStateException("No key"))
+        val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
+        val systemPrompt = """
+            Generate concise, empathetic, personalized quick-glance card content for today's cycle dashboard.
+            Return ONLY JSON with exactly these 8 keys, each having "badge" (1-2 words) and "detail" (1-2 warm actionable sentences respecting avoidances: ${profile.thingsToAvoid}):
+            {"energy":{"badge":"","detail":""},"mood":{"badge":"","detail":""},"focus":{"badge":"","detail":""},"body":{"badge":"","detail":""},"warmth":{"badge":"","detail":""},"call":{"badge":"","detail":""},"protect":{"badge":"","detail":""},"avoid":{"badge":"","detail":""}}
+        """.trimIndent()
+        val userPrompt = "Mode=${profile.mode.label}, Distance=${profile.distance.label}, Age=${profile.exactAge}, CycleDay=${prediction.currentCycleDay} (${prediction.activePhase.title}), Moon=${lunar.tithiName}, Lifestyle=${profile.lifestyleNotes}, Comfort=${profile.comfortFoodsAndDrinks}, Habits=${profile.calmingHabits}, Avoid=${profile.thingsToAvoid}, Log=${todayLog?.let { "Flow=${it.flow.label},Cramps=${it.crampIntensity}/10,Energy=${it.energyLevel}/5,Stress=${it.stressLevel}/5" } ?: "None"}"
+        runCatching {
+            val (raw, _) = dispatchProviderWithFallback(provider, apiKey.trim(), cleanModel, customBaseUrl, systemPrompt, userPrompt)
+            val obj = json.parseToJsonElement(extractJsonObject(raw)).jsonObject
+            val out = mutableMapOf<String, Pair<String, String>>()
+            listOf("energy", "mood", "focus", "body", "warmth", "call", "protect", "avoid").forEach { key ->
+                val item = obj[key]?.jsonObject ?: return@forEach
+                val badge = item["badge"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                val detail = item["detail"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+                if (badge.isNotBlank() && detail.isNotBlank()) out[key] = badge to detail
+            }
+            if (out.isEmpty()) error("No quick glance keys")
+            out
+        }
+    }
+
     private fun callGeminiGenerateContent(
         apiKey: String,
         modelId: String,
@@ -804,19 +868,37 @@ class CloudAiClient @Inject constructor() {
                 if (!omitTemperature) put("temperature", 0.5)
             }
         }
-        val req = Request.Builder()
+        var req = Request.Builder()
             .url(url)
             .header("x-goog-api-key", apiKey)
             .post(bodyObj.toString().toRequestBody(mediaJson))
             .build()
         client.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) error(formatCompactError("Gemini", resp.code, raw))
-            val root = json.parseToJsonElement(raw).jsonObject
-            root["candidates"]?.jsonArray?.firstOrNull()
-                ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()
-                ?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
-                ?: error("Missing text in Gemini response.")
+            if (resp.isSuccessful) {
+                val root = json.parseToJsonElement(raw).jsonObject
+                return@runCatching root["candidates"]?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()
+                    ?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                    ?: error("Missing text in Gemini response.")
+            }
+            if (resp.code == 401 || resp.code == 403) {
+                // Retry once using query parameter for compatibility with older/express key formats
+                req = Request.Builder()
+                    .url("$url?key=$apiKey")
+                    .post(bodyObj.toString().toRequestBody(mediaJson))
+                    .build()
+                client.newCall(req).execute().use { retryResp ->
+                    val retryRaw = retryResp.body?.string().orEmpty()
+                    if (!retryResp.isSuccessful) error(formatCompactError("Gemini", retryResp.code, retryRaw))
+                    val root = json.parseToJsonElement(retryRaw).jsonObject
+                    return@runCatching root["candidates"]?.jsonArray?.firstOrNull()
+                        ?.jsonObject?.get("content")?.jsonObject?.get("parts")?.jsonArray?.firstOrNull()
+                        ?.jsonObject?.get("text")?.jsonPrimitive?.contentOrNull
+                        ?: error("Missing text in Gemini response.")
+                }
+            }
+            error(formatCompactError("Gemini", resp.code, raw))
         }
     }
 

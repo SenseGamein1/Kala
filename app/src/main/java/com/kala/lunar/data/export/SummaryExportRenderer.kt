@@ -44,7 +44,8 @@ enum class SummaryTheme(val label: String) {
 
 data class SummaryExportOptions(
     val includeCycleHistory: Boolean = true,
-    val includeCurrentDayAndWindow: Boolean = false,
+    val includeCurrentDayAndWindow: Boolean = true,
+    val includeHormoneGraph: Boolean = true,
     val includeReassuranceContext: Boolean = true,
     val includeComfortTips: Boolean = true,
     val includeSymptomClotLog: Boolean = false,
@@ -226,7 +227,41 @@ class SummaryExportRenderer @Inject constructor(
         }
         canvas.drawText(subText, w / 2f, 252f, subPaint)
 
-        var y = 306f
+        var y = 278f
+
+        // 2b. Quick 1-Glance 3-Pill Stat Strip (Day • Avg • Next Phase / Bleed Date)
+        val nextStartStr = LocalDate.ofEpochDay(data.prediction.predictedNextStartEpochDay).format(dateFmt)
+        val stripH = 82f
+        val pillGap = 18f
+        val pillW = (contentW - pillGap * 2f) / 3f
+        val stats = listOf(
+            "TODAY" to "Day ${data.prediction.currentCycleDay}",
+            "AVG RHYTHM" to "${data.variability.averageLength}d • ${data.variability.averageBleedDays}d",
+            "NEXT PHASE" to "~$nextStartStr"
+        )
+        stats.forEachIndexed { idx, (lbl, valStr) ->
+            val px = marginX + idx * (pillW + pillGap)
+            val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = cardFill
+                setShadowLayer(14f, 0f, 5f, cardShadow)
+            }
+            canvas.drawRoundRect(RectF(px, y, px + pillW, y + stripH), 26f, 26f, fillP)
+            val lblP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textSecondary
+                textSize = 18f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            val valP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (idx == 2) (if (isDark) Color.parseColor("#FF7A98") else Color.parseColor("#C74B6B")) else textPrimary
+                textSize = 27f
+                textAlign = Paint.Align.CENTER
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText(lbl, px + pillW / 2f, y + 31f, lblP)
+            canvas.drawText(valStr, px + pillW / 2f, y + 63f, valP)
+        }
+        y += stripH + 28f
 
         fun drawShadowCard(left: Float, top: Float, right: Float, bottom: Float, radius: Float, fillCol: Int) {
             val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -248,36 +283,37 @@ class SummaryExportRenderer @Inject constructor(
                     )
                 )
             }
-            val rowH = 88f
-            val cardTopPad = 112f
-            val cardH = cardTopPad + rows.size * rowH + 28f
+            val compact = options.includeHormoneGraph || options.includeCurrentDayAndWindow
+            val rowH = if (compact) 60f else 80f
+            val cardTopPad = if (compact) 86f else 108f
+            val cardH = cardTopPad + rows.size * rowH + 20f
             drawShadowCard(marginX, y, w - marginX, y + cardH, 40f, cardFill)
 
             val hPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textPrimary
-                textSize = 42f
+                textSize = if (compact) 36f else 42f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
             }
-            canvas.drawText("Cycle-by-Cycle", marginX + 44f, y + 72f, hPaint)
-            drawCrescent(canvas, w - marginX - 66f, y + 58f, 28f, moonBadgeColor, isDarkBg = isDark)
+            canvas.drawText("Cycle-by-Cycle", marginX + 44f, y + if (compact) 56f else 72f, hPaint)
+            drawCrescent(canvas, w - marginX - 66f, y + if (compact) 46f else 58f, if (compact) 24f else 28f, moonBadgeColor, isDarkBg = isDark)
 
             val rangePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textRow
-                textSize = 31f
+                textSize = if (compact) 27f else 31f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             }
             val durPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textRow
-                textSize = 31f
+                textSize = if (compact) 27f else 31f
                 typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
             }
             val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textRow
-                textSize = 27f
+                textSize = if (compact) 23f else 27f
             }
             val divPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = dividerColor
-                strokeWidth = 2.2f
+                strokeWidth = 2f
             }
 
             rows.forEachIndexed { idx, row ->
@@ -285,11 +321,12 @@ class SummaryExportRenderer @Inject constructor(
                 if (idx > 0) {
                     canvas.drawLine(marginX + 44f, ry, w - marginX - 44f, ry, divPaint)
                 }
-                val baselineY = ry + 54f
+                val baselineY = ry + if (compact) 38f else 54f
                 canvas.drawText(row.rangeLabel, marginX + 44f, baselineY, rangePaint)
 
-                // Right-aligned duration + optional pill badge
                 val rightEdge = w - marginX - 44f
+                val pTop = ry + if (compact) 10f else 18f
+                val pBot = ry + if (compact) 50f else 70f
                 if (row.badgeText.isNotBlank()) {
                     val bText = "(${row.badgeText})"
                     val bWidth = badgePaint.measureText(bText)
@@ -301,51 +338,121 @@ class SummaryExportRenderer @Inject constructor(
                         else -> pillNeutralFill
                     }
                     if (row.isBaseline) {
-                        val combinedW = durWidth + 12f + bWidth + 32f
+                        val combinedW = durWidth + 12f + bWidth + 28f
                         val pLeft = rightEdge - combinedW
                         canvas.drawRoundRect(
-                            RectF(pLeft, ry + 18f, rightEdge, ry + 70f),
-                            26f, 26f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillCol }
+                            RectF(pLeft, pTop, rightEdge, pBot),
+                            22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillCol }
                         )
-                        canvas.drawText(durText, pLeft + 16f, baselineY, durPaint)
+                        canvas.drawText(durText, pLeft + 14f, baselineY, durPaint)
                         badgePaint.color = textSecondary
-                        canvas.drawText(bText, pLeft + 16f + durWidth + 10f, baselineY, badgePaint)
+                        canvas.drawText(bText, pLeft + 14f + durWidth + 10f, baselineY, badgePaint)
                     } else if (row.isCurrent) {
-                        val pillW = bWidth + 30f
+                        val pillW = bWidth + 26f
                         val pLeft = rightEdge - pillW
                         canvas.drawRoundRect(
-                            RectF(pLeft, ry + 18f, rightEdge, ry + 70f),
-                            26f, 26f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillCol }
+                            RectF(pLeft, pTop, rightEdge, pBot),
+                            22f, 22f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = pillCol }
                         )
                         badgePaint.color = textPrimary
-                        canvas.drawText(bText, pLeft + 15f, baselineY, badgePaint)
-                        canvas.drawText(durText, pLeft - 14f - durWidth, baselineY, durPaint)
+                        canvas.drawText(bText, pLeft + 13f, baselineY, badgePaint)
+                        canvas.drawText(durText, pLeft - 12f - durWidth, baselineY, durPaint)
                     } else {
                         badgePaint.color = textSecondary
                         canvas.drawText(bText, rightEdge - bWidth, baselineY, badgePaint)
-                        canvas.drawText(durText, rightEdge - bWidth - 12f - durWidth, baselineY, durPaint)
+                        canvas.drawText(durText, rightEdge - bWidth - 10f - durWidth, baselineY, durPaint)
                     }
                 } else {
                     val dw = durPaint.measureText(row.durationLabel)
                     canvas.drawText(row.durationLabel, rightEdge - dw, baselineY, durPaint)
                 }
             }
-            y += cardH + 38f
+            y += cardH + 22f
         }
 
-        // Optional Current Window mini-card if enabled
-        if (options.includeCurrentDayAndWindow) {
+        // 3b. Optional Today's Cycle & Hormone Curve Graph Card
+        if (options.includeHormoneGraph && y < h - 420f) {
+            val gH = 226f
+            drawShadowCard(marginX, y, w - marginX, y + gH, 38f, cardFill)
+            val gTitleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textPrimary
+                textSize = 36f
+                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            }
+            canvas.drawText("Today's Cycle Graph", marginX + 44f, y + 58f, gTitleP)
+            val tagP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = textSecondary
+                textSize = 25f
+                textAlign = Paint.Align.RIGHT
+            }
+            canvas.drawText("Day ${data.prediction.currentCycleDay} • ${data.prediction.activePhase.shortLabel}", w - marginX - 44f, y + 56f, tagP)
+
+            val curve = com.kala.lunar.domain.cycle.HormoneCurveEngine.generateCurve(
+                data.prediction.expectedCycleLength,
+                data.prediction.expectedBleedLength
+            )
+            if (curve.size >= 2) {
+                val gx0 = marginX + 48f
+                val gx1 = w - marginX - 48f
+                val gyTop = y + 84f
+                val gyBot = y + gH - 36f
+                val gW = gx1 - gx0
+                val gSpanH = gyBot - gyTop
+                val stepX = gW / (curve.size - 1).toFloat()
+
+                fun drawCurvePath(color: Int, sel: (com.kala.lunar.domain.model.HormonePoint) -> Float) {
+                    val path = Path()
+                    curve.forEachIndexed { idx, pt ->
+                        val cx = gx0 + idx * stepX
+                        val cy = gyBot - gSpanH * sel(pt)
+                        if (idx == 0) path.moveTo(cx, cy) else path.lineTo(cx, cy)
+                    }
+                    val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        this.color = color
+                        style = Paint.Style.STROKE
+                        strokeWidth = 6f
+                        strokeCap = Paint.Cap.ROUND
+                        strokeJoin = Paint.Join.ROUND
+                    }
+                    canvas.drawPath(path, p)
+                }
+
+                // Grid baseline
+                canvas.drawLine(gx0, gyBot, gx1, gyBot, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dividerColor; strokeWidth = 2f })
+                drawCurvePath(if (isDark) Color.parseColor("#7BE3B8") else Color.parseColor("#369E76")) { it.estrogenNormalized }
+                drawCurvePath(if (isDark) Color.parseColor("#B49CF7") else Color.parseColor("#8164C4")) { it.progesteroneNormalized }
+                drawCurvePath(if (isDark) Color.parseColor("#FFB469") else Color.parseColor("#E0883F")) { it.lhNormalized }
+
+                val cDayIdx = (data.prediction.currentCycleDay - 1).coerceIn(0, curve.lastIndex)
+                val beaconX = gx0 + cDayIdx * stepX
+                val beaconY = gyBot - gSpanH * curve[cDayIdx].estrogenNormalized
+                val dashP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = if (isDark) Color.parseColor("#FF7A98") else Color.parseColor("#C74B6B")
+                    strokeWidth = 3.5f
+                    pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
+                }
+                canvas.drawLine(beaconX, gyTop - 4f, beaconX, gyBot + 6f, dashP)
+                canvas.drawCircle(beaconX, beaconY, 11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dashP.color })
+                canvas.drawCircle(beaconX, beaconY, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+            }
+            y += gH + 26f
+        }
+
+        // Optional Current Window mini-card if enabled (poetic "Next phase" + explicit bleeding start date!)
+        if (options.includeCurrentDayAndWindow && y < h - 300f) {
+            val earlyStr = LocalDate.ofEpochDay(data.prediction.earlierBaselineEpochDay).format(dateFmt)
             val nextStr = LocalDate.ofEpochDay(data.prediction.predictedNextStartEpochDay).format(dateFmt)
+            val extStr = LocalDate.ofEpochDay(data.prediction.stressExtendedEpochDay).format(dateFmt)
             val lines = listOf(
-                "Day ${data.prediction.currentCycleDay} • ${data.prediction.activePhase.title}",
-                "Most likely next shift: $nextStr (${data.prediction.daysUntilNextPeriod} days)"
+                "Next phase window: $earlyStr – $extStr",
+                "Expected bleeding start: ~$nextStr (${data.prediction.daysUntilNextPeriod} days away)"
             )
             y = drawBulletCard(
                 canvas = canvas,
                 left = marginX,
                 top = y,
                 right = w - marginX,
-                title = "Current Window",
+                title = "Next Phase & Bleed Date",
                 bullets = lines,
                 cardFill = cardFill,
                 titleColor = textPrimary,
@@ -353,7 +460,7 @@ class SummaryExportRenderer @Inject constructor(
                 bulletColor = moonHeroColor,
                 shadowColor = cardShadow,
                 trailingIcon = { cx, cy -> drawCrescent(canvas, cx, cy, 22f, moonHeroColor, isDarkBg = isDark) }
-            ) + 34f
+            ) + 24f
         }
 
         // 4. Sage-Mist "Why It Is Normal" Card with Heart-Check Icon
@@ -371,8 +478,8 @@ class SummaryExportRenderer @Inject constructor(
                 bulletColor = bulletDotColor,
                 shadowColor = cardShadow,
                 trailingIcon = null,
-                inlineTitleIcon = { ix, iy -> drawHeartCheck(canvas, ix, iy, 22f, heartColor, sageFill) }
-            ) + 38f
+                inlineTitleIcon = { ix, iy -> drawHeartCheck(canvas, ix, iy, 20f, heartColor, sageFill) }
+            ) + 22f
         }
 
         // 5. White "What Helps at Home" Card with Sun, Walking Figure & Sleep Moon-zZ Icons
@@ -390,11 +497,11 @@ class SummaryExportRenderer @Inject constructor(
                 bulletColor = bulletDotColor,
                 shadowColor = cardShadow,
                 trailingIcon = { rx, ry ->
-                    drawSunIcon(canvas, rx - 118f, ry, 22f, Color.parseColor("#E6BA56"))
-                    drawWalkIcon(canvas, rx - 58f, ry, 22f)
-                    drawSleepMoonIcon(canvas, rx - 4f, ry, 22f, moonBadgeColor, Color.parseColor("#6BA892"))
+                    drawSunIcon(canvas, rx - 118f, ry, 20f, Color.parseColor("#E6BA56"))
+                    drawWalkIcon(canvas, rx - 58f, ry, 20f)
+                    drawSleepMoonIcon(canvas, rx - 4f, ry, 20f, moonBadgeColor, Color.parseColor("#6BA892"))
                 }
-            ) + 34f
+            ) + 20f
         }
 
         // Optional Doctor View Symptom & Clot Log Card
@@ -473,38 +580,38 @@ class SummaryExportRenderer @Inject constructor(
     ): Float {
         val hPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = titleColor
-            textSize = 42f
+            textSize = 35f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         }
         val bPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textColor
-            textSize = 31f
+            textSize = 26.5f
         }
         val maxTextW = right - left - 120f
         val wrappedItems = bullets.map { wrapText(it, bPaint, maxTextW) }
         val lineCount = wrappedItems.sumOf { it.size }
-        val cardH = 114f + lineCount * 42f + (bullets.size - 1).coerceAtLeast(0) * 14f + 26f
+        val cardH = 88f + lineCount * 35f + (bullets.size - 1).coerceAtLeast(0) * 10f + 22f
 
         val fillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = cardFill
-            setShadowLayer(22f, 0f, 8f, shadowColor)
+            setShadowLayer(20f, 0f, 7f, shadowColor)
         }
-        canvas.drawRoundRect(RectF(left, top, right, top + cardH), 40f, 40f, fillP)
+        canvas.drawRoundRect(RectF(left, top, right, top + cardH), 38f, 38f, fillP)
 
-        val titleY = top + 72f
-        canvas.drawText(title, left + 44f, titleY, hPaint)
-        inlineTitleIcon?.invoke(left + 44f + hPaint.measureText(title) + 38f, titleY - 14f)
-        trailingIcon?.invoke(right - 46f, titleY - 14f)
+        val titleY = top + 56f
+        canvas.drawText(title, left + 42f, titleY, hPaint)
+        inlineTitleIcon?.invoke(left + 42f + hPaint.measureText(title) + 34f, titleY - 11f)
+        trailingIcon?.invoke(right - 46f, titleY - 11f)
 
-        var ly = top + 128f
+        var ly = top + 98f
         val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = bulletColor }
         wrappedItems.forEach { lines ->
-            canvas.drawCircle(left + 50f, ly - 10f, 7f, dotPaint)
+            canvas.drawCircle(left + 48f, ly - 9f, 6f, dotPaint)
             lines.forEach { line ->
-                canvas.drawText(line, left + 76f, ly, bPaint)
-                ly += 42f
+                canvas.drawText(line, left + 70f, ly, bPaint)
+                ly += 35f
             }
-            ly += 14f
+            ly += 10f
         }
         return top + cardH
     }

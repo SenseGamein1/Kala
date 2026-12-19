@@ -261,6 +261,23 @@ private fun KalaAppRoot(
     }
 
     val stateHolder = rememberSaveableStateHolder()
+    val activeApiKey = when (dash.settings.aiProvider) {
+        com.kala.lunar.domain.model.AiProvider.GEMINI -> dash.settings.geminiApiKey
+        com.kala.lunar.domain.model.AiProvider.OPENAI -> dash.settings.openAiApiKey
+        com.kala.lunar.domain.model.AiProvider.OPENROUTER -> dash.settings.openRouterApiKey
+    }
+    val cloudAiConfigured = dash.settings.cloudAiEnabled && activeApiKey.isNotBlank()
+    val quickSuggestions = remember(dash.profile, dash.prediction) {
+        val nextDate = java.time.LocalDate.ofEpochDay(dash.prediction.predictedNextStartEpochDay)
+            .format(java.time.format.DateTimeFormatter.ofPattern("MMM d"))
+        listOf(
+            "How is she likely feeling today & what helps most?",
+            "Why do cycles lengthen under stress or exams?",
+            "Cramps yesterday, bleeding actually started tonight",
+            "What will ~$nextDate (next phase) feel like?",
+            "Slept 7.5 hours and drank 6 cups of water today"
+        )
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         CosmicBackdrop()
@@ -345,7 +362,9 @@ private fun KalaAppRoot(
                             aiQuery = uiState.aiQuery,
                             isAiThinking = uiState.isAiThinking,
                             isRefreshingWisdom = uiState.isRefreshingWisdom,
-                            aiResponse = uiState.aiResponse,
+                            cloudAiConfigured = cloudAiConfigured,
+                            chatTurnCount = uiState.aiChatHistory.size,
+                            quickGlanceAiOverrides = uiState.quickGlanceAiOverrides,
                             autoLodgedUndoLabel = uiState.autoLodgedUndoLabel,
                             previewEpochDay = uiState.previewEpochDay,
                             onSelectPreviewDate = viewModel::selectPreviewEpochDay,
@@ -353,12 +372,10 @@ private fun KalaAppRoot(
                             onDismissAutoLodge = viewModel::dismissAutoLodgedBanner,
                             onAiQueryChange = viewModel::updateAiQuery,
                             onAiSubmit = viewModel::submitAiQuery,
-                            onConfirmAiActions = viewModel::confirmAiActions,
-                            onDismissAiResponse = viewModel::dismissAiResponse,
                             onOpenChatDrawer = { viewModel.toggleAiChatDrawer(true) },
                             onOpenAiSetup = { viewModel.toggleAiWizard(true) },
                             onRefreshWisdom = viewModel::refreshDailyWisdom,
-                            onIncrementHydration = viewModel::incrementTodayHydration,
+                            onRefreshQuickGlance = viewModel::refreshQuickGlanceWithAi,
                             onOpenCheckInMessages = { viewModel.toggleCheckInMessages(true) },
                             onOpenQuickLog = { day -> viewModel.openLogger(day) },
                             onOpenBreathing = { viewModel.toggleBreathingOrb(true) },
@@ -411,10 +428,14 @@ private fun KalaAppRoot(
                 history = uiState.aiChatHistory,
                 query = uiState.aiQuery,
                 isThinking = uiState.isAiThinking,
-                cloudAiEnabled = dash.settings.cloudAiEnabled,
+                cloudAiConfigured = cloudAiConfigured,
+                activeModelLabel = "${dash.settings.aiProvider.displayName} • ${dash.settings.aiModelId}",
+                quickSuggestions = quickSuggestions,
                 onQueryChange = viewModel::updateAiQuery,
                 onSubmit = viewModel::submitAiQuery,
                 onConfirmActions = viewModel::confirmAiActions,
+                onDismissTurnActions = viewModel::dismissTurnActions,
+                onDeleteTurn = viewModel::deleteChatTurn,
                 onClearChat = viewModel::clearAiChat,
                 onOpenAiSetup = {
                     viewModel.toggleAiChatDrawer(false)
@@ -488,6 +509,7 @@ private fun KalaAppRoot(
                 testResult = uiState.aiTestResult,
                 resolvedModelId = uiState.resolvedAiModelId,
                 onFetchModels = viewModel::fetchLiveModels,
+                onAutoSelectBestModel = viewModel::autoSelectBestModel,
                 onTestConnection = viewModel::testAiConnection,
                 onSaveAiSettings = viewModel::saveAiSettings,
                 onAnalyzeStory = viewModel::analyzeAndSaveContextStory,
@@ -511,6 +533,7 @@ private fun KalaAppRoot(
                 isFetchingModels = uiState.isFetchingModels,
                 liveModels = uiState.liveModels,
                 onFetchModels = viewModel::fetchLiveModels,
+                onAutoSelectBestModel = viewModel::autoSelectBestModel,
                 onTestConnection = viewModel::testAiConnection,
                 onSave = viewModel::saveAiSettings,
                 onDismiss = { viewModel.toggleAiWizard(false) }

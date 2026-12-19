@@ -33,7 +33,9 @@ class HybridCompanionEngine @Inject constructor(
         modelId: String,
         customBaseUrl: String
     ): AiAssistantResponse {
-        if (cloudEnabled && apiKey.isNotBlank()) {
+        val cloudConfigured = cloudEnabled && apiKey.isNotBlank()
+        var cloudFailureNote: String? = null
+        if (cloudConfigured) {
             val cloudResult = cloudAiClient.ask(
                 provider = provider,
                 apiKey = apiKey,
@@ -50,16 +52,27 @@ class HybridCompanionEngine @Inject constructor(
             )
             if (cloudResult.isSuccess) {
                 return cloudResult.getOrThrow()
+            } else {
+                cloudFailureNote = cloudResult.exceptionOrNull()?.message?.take(140)
             }
         }
-        return LocalNlpParser.parseAndRespond(
+        val local = LocalNlpParser.parseAndRespond(
             query = query,
             todayEpochDay = todayEpochDay,
             prediction = prediction,
             todayLog = todayLog,
             profile = profile,
-            lunar = lunar
+            lunar = lunar,
+            cloudConnected = cloudConfigured
         )
+        return if (cloudFailureNote != null) {
+            local.copy(
+                replyText = "${local.replyText}\n\n_Note: Cloud AI couldn't respond just now ($cloudFailureNote), so Kalā answered locally._",
+                sourceLabel = "Local Backup • Cloud Issue"
+            )
+        } else {
+            local
+        }
     }
 
     suspend fun analyzeContext(

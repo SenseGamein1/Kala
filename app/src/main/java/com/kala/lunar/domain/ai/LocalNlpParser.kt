@@ -18,7 +18,8 @@ object LocalNlpParser {
         prediction: CyclePrediction,
         todayLog: DailyLogRecord?,
         profile: ContextProfile,
-        lunar: LunarSnapshot
+        lunar: LunarSnapshot,
+        cloudConnected: Boolean = false
     ): AiAssistantResponse {
         val text = query.trim()
         val lower = text.lowercase()
@@ -140,11 +141,13 @@ object LocalNlpParser {
             val actions = CareKnowledgeEngine.buildThoughtfulActions(prediction, todayLog, profile, lunar)
             val wisdom = CareKnowledgeEngine.buildDailyWisdomFallback(prediction, profile, lunar, todayEpochDay)
             val reply = buildString {
-                append("Day ${prediction.currentCycleDay} (${prediction.activePhase.title}) • ${lunar.tithiName} (Age ${profile.exactAge} context).\n\n")
-                append("• Today's state: ${forecast.headline}. ${forecast.emotionalBandwidth}\n")
-                actions.take(2).forEach { a -> append("• ${a.title}: ${a.description}\n") }
-                append("• Cycle insight: ${wisdom.cycleFact}\n")
-                append("\nConnect a free Gemini API key in Vault → Hybrid Cloud AI for full conversational answers on any topic.")
+                append("**Day ${prediction.currentCycleDay}** (${prediction.activePhase.title}) • ${lunar.tithiName}\n\n")
+                append("• **Right now:** ${forecast.headline}. ${forecast.emotionalBandwidth}\n")
+                actions.take(2).forEach { a -> append("• **${a.title}:** ${a.description}\n") }
+                append("• **Science note:** ${wisdom.cycleFact}")
+                if (!cloudConnected) {
+                    append("\n\n_Connect a Gemini or OpenAI API key in Vault → AI Engine for full open-ended answers._")
+                }
             }.trim()
 
             return AiAssistantResponse(
@@ -245,8 +248,13 @@ object LocalNlpParser {
             stressLevel != null || sleepHours != null || hydrationCups != null || moods.isNotEmpty()
 
         if (!hasAnySignal) {
+            val hint = if (cloudConnected) {
+                "I can help log symptoms, mark **Day 1** or **bleed end**, shift predictions, jump Home to any date, or update her Rhythm Profile. Try phrasing your question or symptom update again!"
+            } else {
+                "I can log symptoms (**\"cramps yesterday, bleeding started tonight\"**), shift predictions, jump Home to any date, or answer cycle questions offline. Connect a Gemini or OpenAI API key in **Vault → AI Engine** for full open-ended conversations."
+            }
             return AiAssistantResponse(
-                replyText = "I can help log symptoms, mark Day 1 or bleed end, update her context profile (e.g. 'She is 20 studying for NEET'), shift predictions under stress, or answer cycle questions. Connect a Gemini or ChatGPT (OpenAI) API key in Vault for full open-ended AI!",
+                replyText = hint,
                 proposedActions = emptyList(),
                 sourceLabel = "Local Intelligence"
             )

@@ -5,7 +5,7 @@
 <h3>A serene, privacy-first lunar rhythm, cycle & care companion for Android</h3>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-2.0.0-E9B2A8?style=for-the-badge" alt="v2.0.0" />
+  <img src="https://img.shields.io/badge/Version-3.0.0-F5BFA9?style=for-the-badge" alt="v3.0.0" />
   <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.0" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
   <img src="https://img.shields.io/badge/Min%20SDK-26%20(Android%208.0%2B)-3DDC84?style=for-the-badge&logo=android&logoColor=black" alt="Min SDK 26" />
@@ -72,17 +72,16 @@
 - **Rich One-Tap Logger & Phase Patterns:** Flow intensity, coin-scaled clot tracker (`< ₹5`, `₹5–₹10`, `> ₹10`), cramps, moods, energy, stress, sleep, hydration adherence vs. weight goal, and phase-by-phase symptom summaries.
 - **Quiet Medical Red-Flag Sentinel & Doctor Brief:** Calmly highlights clinical thresholds and compiles an objective 6-cycle **Doctor Visit Brief** in one tap.
 
-### Unified Time-Travel Hormone Slider, Smart AI Dock & Daily Wisdom
-- **Past ↔ Today ↔ Future Hormone Timeline on Home:** Scrub a silky hairline slider (`-60d` past actuals to `+60d` future projections) synced directly with smooth Estrogen, Progesterone, and LH Bezier curves—updating the Hero Orb, feeling forecast, Do/Avoid cheat-sheet, and thoughtful actions live.
-- **Auto-Lodging AI Command Dock (with 1-Tap Undo):** Report daily events (*"Slept 7.5 hours and drank 6 cups of water"*, *"Cramps yesterday, bleeding started tonight"*), ask open-ended science questions, jump Home dates, or open screens in one bar.
-- **Live BYOK Cloud AI (Interactions API + Dynamic Model Discovery):** Defaults to **Gemini 3.5 Flash-Lite** (stateless `store: false` Interactions API with automatic `generateContent` and HTTP 404 model-upgrade fallback) and **OpenAI GPT-6 Luna** / **OpenRouter**, plus a **Fetch Live Models** button and seamless offline local fallback.
-- **Daily AI Tips & Science Facts:** Phase-tuned wellness tips, endocrine physiology facts, life-rhythm insights, and a 1-tap **Gentle Check-In Messages** composer.
+### Seamless AI Omni-Bar, Quick-Glance Tiles & Time-Travel Hormone Slider
+- **Unified AI Omni-Bar & Rich Markdown Chat:** Type any question or update in the top bar to smoothly open the full AI conversation sheet with native **bold/italic/bullet Markdown rendering**, **Copy & Delete per message**, **Auto-Select Best Model**, and **1-tap Undo** for auto-lodged daily logs.
+- **Visual Quick-Glance Mood & Care Tiles:** Bright, tap-to-expand symbol tiles (`Energy`, `Mood`, `Focus`, `Body`, `Warmth`, `Call Vibe`, `Protect`, `Avoid`) show the day in 1 second—tap any icon to expand personalized science & AI-enhanced care ideas.
+- **Past ↔ Today ↔ Future Hormone Timeline on Home:** Scrub a hairline `±60d` slider synced with smooth Estrogen, Progesterone, and LH curves—updating the Hero Orb, poetic `"Next phase"` countdown, and every quick-glance tile live.
 
-### Themes, Pure Astronomical *Tithi* & Editorial Share Studio
-- **Dual App Themes:** Switch seamlessly between **Cosmic Velvet** (midnight obsidian & stardust) and **Warm Pearl** (soft dawn pastel editorial).
-- **Jean Meeus Solar-Lunar Math & *Chandra Kalā*:** Computes illumination %, *Paksha*, and *Tithi* (1–15) locally with zero GPS permissions, paired with a toggleable classical focus map and Ayurvedic *Ritu-Charya* notes.
-- **AI Editorial Share Summary Studio:** Live WYSIWYG preview generating crisp **1080×1920 9:16 PNG** cards and **A4 PDF** briefs in **Soft Pastel Dawn** (pill-badged Cycle-by-Cycle history, sage-mist *Why It Is Normal*, illustrated *What Helps at Home*) or **Cosmic Velvet** themes—with an **Analyze & Polish with AI** button.
-- **Lossless Dual-Format Backup & Privacy Suite:** Single-file `Kala_Cycle_Journal.md` (human-readable Markdown tables + SHA-256 checksummed JSON restore block), `drive.file` Google Drive auto-sync, offline `.md` export/import, customizable home icons (*Kalā*, *Tithi*, *Almanac*, *SkyNotes*), poetic notifications, Biometric/PIN lock, `FLAG_SECURE`, and a discreet Glance widget.
+### Signature Design, Multi-Month Lunar Calendar & Visual Lunar Dial
+- **Custom Signature Typography & Brighter Dual Themes:** Paired **Fraunces** editorial serif headings with **Plus Jakarta Sans** UI typography across **Velvet Twilight** (luminous plum-indigo dark mode) and **Soft Dawn** (airy peach-blush & lavender light mode).
+- **Enhanced Multi-Month Lunar Calendar:** Remembers every logged bleed day across months with solid actual ribbons, projected dashed future period windows (+6 cycles), fertile orbital halos across every cycle, clot/pre-bleed markers, and month summaries.
+- **Visual Lunar Dial & *Chandra Kalā* Map:** Interactive 30-day illumination dial, next Purnima/Amavasya countdowns, upcoming mini-moons, toggleable body focus map, and a 2×2 tap-to-expand *Ritu-Charya* ritual grid.
+- **Editorial Share Summary Studio:** Live WYSIWYG **9:16 PNG** & **A4 PDF** cards featuring a 1-glance 3-pill stat strip, pill-badged Cycle-by-Cycle unlogged-gap estimates, optional **Today's Cycle Graph**, **Next Phase & Bleed Date**, sage-mist *Why It Is Normal*, illustrated *What Helps at Home*, and **Analyze & Polish with AI**.
 
 ---
 
