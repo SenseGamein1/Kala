@@ -8,7 +8,12 @@ import com.kala.lunar.domain.model.CompanionDistance
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CycleRecord
 import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.FlowChangeRecord
 import com.kala.lunar.domain.model.FlowIntensity
+import com.kala.lunar.domain.model.HygieneProductType
+import com.kala.lunar.domain.model.ProductFullness
+import com.kala.lunar.domain.model.RemedyLogRecord
+import com.kala.lunar.domain.model.RemedyType
 
 @Entity(tableName = "cycles")
 data class CycleEntity(
@@ -176,6 +181,68 @@ data class ContextProfileEntity(
             latitude = p.latitude,
             longitude = p.longitude,
             timeZoneOffsetHours = p.timeZoneOffsetHours
+        )
+    }
+}
+
+@Entity(tableName = "flow_changes")
+data class FlowChangeEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val epochDay: Long,
+    val timestampMs: Long,
+    val productType: String = HygieneProductType.PAD.name,
+    val fullness: String = ProductFullness.MODERATE.name,
+    val notes: String = ""
+) {
+    fun toDomain() = FlowChangeRecord(
+        id = id,
+        epochDay = epochDay,
+        timestampMs = timestampMs,
+        productType = runCatching { HygieneProductType.valueOf(productType) }.getOrDefault(HygieneProductType.PAD),
+        fullness = runCatching { ProductFullness.valueOf(fullness) }.getOrDefault(ProductFullness.MODERATE),
+        notes = notes
+    )
+
+    companion object {
+        fun fromDomain(r: FlowChangeRecord) = FlowChangeEntity(
+            id = r.id,
+            epochDay = r.epochDay,
+            timestampMs = r.timestampMs,
+            productType = r.productType.name,
+            fullness = r.fullness.name,
+            notes = r.notes
+        )
+    }
+}
+
+@Entity(tableName = "remedy_logs")
+data class RemedyLogEntity(
+    @PrimaryKey(autoGenerate = true)
+    val id: Long = 0L,
+    val epochDay: Long,
+    val timestampMs: Long,
+    val remedyType: String = RemedyType.HEATING_PAD.name,
+    val effectiveness: Int = 4,
+    val notes: String = ""
+) {
+    fun toDomain() = RemedyLogRecord(
+        id = id,
+        epochDay = epochDay,
+        timestampMs = timestampMs,
+        remedyType = runCatching { RemedyType.valueOf(remedyType) }.getOrDefault(RemedyType.HEATING_PAD),
+        effectiveness = effectiveness.coerceIn(1, 5),
+        notes = notes
+    )
+
+    companion object {
+        fun fromDomain(r: RemedyLogRecord) = RemedyLogEntity(
+            id = r.id,
+            epochDay = r.epochDay,
+            timestampMs = r.timestampMs,
+            remedyType = r.remedyType.name,
+            effectiveness = r.effectiveness.coerceIn(1, 5),
+            notes = r.notes
         )
     }
 }

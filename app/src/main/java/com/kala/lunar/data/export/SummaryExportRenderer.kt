@@ -212,20 +212,31 @@ class SummaryExportRenderer @Inject constructor(
         val titleText = if (options.discreetHeaderMode) data.analysis.title.ifBlank { "Cycle Summary" } else "Cycle & Wellness Brief"
         val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textPrimary
-            textSize = 72f
+            textSize = 74f
             textAlign = Paint.Align.CENTER
-            typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
+            letterSpacing = 0.01f
         }
         canvas.drawText(titleText, w / 2f, 198f, titlePaint)
+
+        // Delicate celestial hairline accent divider under title
+        val accentLineP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = moonHeroColor
+            strokeWidth = 2.5f
+            strokeCap = Paint.Cap.ROUND
+        }
+        canvas.drawLine(w / 2f - 110f, 214f, w / 2f - 18f, 214f, accentLineP)
+        canvas.drawLine(w / 2f + 18f, 214f, w / 2f + 110f, 214f, accentLineP)
+        canvas.drawCircle(w / 2f, 214f, 4.5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = moonHeroColor })
 
         val subText = options.customSubtitle.ifBlank { data.analysis.dateRangeSubtitle }
         val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = textSecondary
-            textSize = 37f
+            textSize = 33f
             textAlign = Paint.Align.CENTER
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
         }
-        canvas.drawText(subText, w / 2f, 252f, subPaint)
+        canvas.drawText(subText, w / 2f, 256f, subPaint)
 
         var y = 278f
 
@@ -370,32 +381,35 @@ class SummaryExportRenderer @Inject constructor(
             y += cardH + 22f
         }
 
-        // 3b. Optional Today's Cycle & Hormone Curve Graph Card
+        // 3b. Optional Today's Cycle & Hormone Curve Graph Card (with mini legend & dates!)
         if (options.includeHormoneGraph && y < h - 420f) {
-            val gH = 226f
+            val gH = 266f
             drawShadowCard(marginX, y, w - marginX, y + gH, 38f, cardFill)
             val gTitleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textPrimary
                 textSize = 36f
-                typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
             }
-            canvas.drawText("Today's Cycle Graph", marginX + 44f, y + 58f, gTitleP)
+            canvas.drawText("Today's Cycle Graph", marginX + 44f, y + 56f, gTitleP)
             val tagP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = textSecondary
-                textSize = 25f
+                textSize = 24f
                 textAlign = Paint.Align.RIGHT
             }
-            canvas.drawText("Day ${data.prediction.currentCycleDay} • ${data.prediction.activePhase.shortLabel}", w - marginX - 44f, y + 56f, tagP)
+            canvas.drawText("Day ${data.prediction.currentCycleDay} • ${data.prediction.activePhase.shortLabel}", w - marginX - 44f, y + 54f, tagP)
 
             val curve = com.kala.lunar.domain.cycle.HormoneCurveEngine.generateCurve(
                 data.prediction.expectedCycleLength,
                 data.prediction.expectedBleedLength
             )
+            val estCol = if (isDark) Color.parseColor("#7BE3B8") else Color.parseColor("#369E76")
+            val progCol = if (isDark) Color.parseColor("#B49CF7") else Color.parseColor("#8164C4")
+            val lhCol = if (isDark) Color.parseColor("#FFB469") else Color.parseColor("#E0883F")
             if (curve.size >= 2) {
                 val gx0 = marginX + 48f
                 val gx1 = w - marginX - 48f
                 val gyTop = y + 84f
-                val gyBot = y + gH - 36f
+                val gyBot = y + gH - 72f
                 val gW = gx1 - gx0
                 val gSpanH = gyBot - gyTop
                 val stepX = gW / (curve.size - 1).toFloat()
@@ -417,11 +431,10 @@ class SummaryExportRenderer @Inject constructor(
                     canvas.drawPath(path, p)
                 }
 
-                // Grid baseline
                 canvas.drawLine(gx0, gyBot, gx1, gyBot, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dividerColor; strokeWidth = 2f })
-                drawCurvePath(if (isDark) Color.parseColor("#7BE3B8") else Color.parseColor("#369E76")) { it.estrogenNormalized }
-                drawCurvePath(if (isDark) Color.parseColor("#B49CF7") else Color.parseColor("#8164C4")) { it.progesteroneNormalized }
-                drawCurvePath(if (isDark) Color.parseColor("#FFB469") else Color.parseColor("#E0883F")) { it.lhNormalized }
+                drawCurvePath(estCol) { it.estrogenNormalized }
+                drawCurvePath(progCol) { it.progesteroneNormalized }
+                drawCurvePath(lhCol) { it.lhNormalized }
 
                 val cDayIdx = (data.prediction.currentCycleDay - 1).coerceIn(0, curve.lastIndex)
                 val beaconX = gx0 + cDayIdx * stepX
@@ -434,6 +447,18 @@ class SummaryExportRenderer @Inject constructor(
                 canvas.drawLine(beaconX, gyTop - 4f, beaconX, gyBot + 6f, dashP)
                 canvas.drawCircle(beaconX, beaconY, 11f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = dashP.color })
                 canvas.drawCircle(beaconX, beaconY, 5f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE })
+
+                // Mini visual legend + start/today/next date ticks
+                val legY = gyBot + 36f
+                val legP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = 20f }
+                listOf(Triple(estCol, "Estrogen", gx0), Triple(progCol, "Progesterone", gx0 + 185f), Triple(lhCol, "LH Peak", gx0 + 425f)).forEach { (col, lbl, lx) ->
+                    canvas.drawRoundRect(RectF(lx, legY - 11f, lx + 26f, legY - 4f), 4f, 4f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = col })
+                    canvas.drawText(lbl, lx + 34f, legY, legP)
+                }
+                val startEp = data.prediction.activeCycleStartEpochDay ?: (data.todayEpochDay - data.prediction.currentCycleDay + 1)
+                val dTickP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = textSecondary; textSize = 18f; textAlign = Paint.Align.RIGHT }
+                val startStr = LocalDate.ofEpochDay(startEp).format(dateFmt)
+                canvas.drawText("D1 $startStr  →  ~$nextStartStr", gx1, legY, dTickP)
             }
             y += gH + 26f
         }

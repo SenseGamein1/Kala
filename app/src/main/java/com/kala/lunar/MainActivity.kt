@@ -69,14 +69,19 @@ import com.kala.lunar.ui.components.AiChatDrawerSheet
 import com.kala.lunar.ui.components.CalmBreathingOrbModal
 import com.kala.lunar.ui.components.CosmicBackdrop
 import com.kala.lunar.ui.components.DayInspectorSheet
+import com.kala.lunar.ui.components.ReliefRemedyTrackerSheet
 import com.kala.lunar.ui.components.RichLoggerSheet
+import com.kala.lunar.ui.components.SoakRateTimerSheet
 import com.kala.lunar.ui.home.HomeScreen
 import com.kala.lunar.ui.insights.InsightsScreen
 import com.kala.lunar.ui.lunar.LunarHeritageScreen
 import com.kala.lunar.ui.settings.AiSetupWizardSheet
+import com.kala.lunar.ui.settings.AppUpdateDialog
 import com.kala.lunar.ui.settings.CheckInMessagesSheet
 import com.kala.lunar.ui.settings.DoctorBriefDialog
+import com.kala.lunar.ui.settings.E2eeSyncSheet
 import com.kala.lunar.ui.settings.LockGateScreen
+import com.kala.lunar.ui.settings.PiiPayloadPreviewDialog
 import com.kala.lunar.ui.settings.ProfileEditorSheet
 import com.kala.lunar.ui.settings.SettingsScreen
 import com.kala.lunar.ui.settings.WelcomeGuideAndContextSheet
@@ -185,6 +190,24 @@ private fun KalaAppRoot(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) viewModel.importFromSaf(uri)
+    }
+
+    val externalHistoryImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importExternalHistory(uri, uri.lastPathSegment.orEmpty())
+    }
+
+    val e2eeExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri ->
+        if (uri != null) viewModel.exportE2eeSyncFile(uri)
+    }
+
+    val e2eeImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) viewModel.importE2eeSyncFile(uri)
     }
 
     val driveResolutionLauncher = rememberLauncherForActivityResult(
@@ -380,6 +403,8 @@ private fun KalaAppRoot(
                             onOpenQuickLog = { day -> viewModel.openLogger(day) },
                             onOpenBreathing = { viewModel.toggleBreathingOrb(true) },
                             onOpenShareStudio = { viewModel.toggleShareStudio(true) },
+                            onOpenSoakTimer = { viewModel.toggleSoakTimerSheet(true) },
+                            onOpenReliefTracker = { viewModel.toggleReliefSheet(true) },
                             onOpenProfileSheet = { viewModel.toggleProfileSheet(true) },
                             onOpenGuide = { viewModel.toggleGuideOnboarding(true) },
                             onOpenDoctorBrief = viewModel::openDoctorBrief
@@ -415,7 +440,18 @@ private fun KalaAppRoot(
                             onRestoreDriveNow = { viewModel.triggerDriveAction("RESTORE") },
                             onToggleDriveWifiOnly = viewModel::setDriveWifiOnly,
                             onExportSaf = { safExportLauncher.launch("Kala_Cycle_Journal.md") },
-                            onImportSaf = { safImportLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) }
+                            onImportSaf = { safImportLauncher.launch(arrayOf("text/markdown", "text/plain", "*/*")) },
+                            onImportExternalHistory = { externalHistoryImportLauncher.launch(arrayOf("text/*", "application/json", "*/*")) },
+                            safetySnapshots = uiState.safetySnapshots,
+                            onCaptureSnapshot = viewModel::captureManualSnapshot,
+                            onRestoreSnapshot = viewModel::restoreSafetySnapshot,
+                            onUploadSnapshotDrive = { viewModel.triggerDriveAction("SNAPSHOT_UPLOAD") },
+                            onToggleStrictOffline = viewModel::setStrictOfflineMode,
+                            onUpdatePiiSanitizer = viewModel::updatePiiSanitizer,
+                            onInspectPayload = viewModel::openPayloadPreview,
+                            onOpenE2eeSync = { viewModel.toggleE2eeSyncSheet(true) },
+                            isCheckingUpdate = uiState.isCheckingUpdate,
+                            onCheckUpdates = viewModel::checkForUpdatesManually
                         )
                     }
                 }
@@ -542,6 +578,58 @@ private fun KalaAppRoot(
 
         uiState.doctorBriefText?.let { brief ->
             DoctorBriefDialog(briefText = brief, onDismiss = viewModel::closeDoctorBrief)
+        }
+
+        if (uiState.showSoakTimerSheet) {
+            SoakRateTimerSheet(
+                soakSummary = dash.soakRate,
+                recentChanges = dash.flowChanges,
+                onLogChange = viewModel::logFlowChange,
+                onDeleteChange = viewModel::deleteFlowChange,
+                onDismiss = { viewModel.toggleSoakTimerSheet(false) }
+            )
+        }
+
+        if (uiState.showReliefSheet) {
+            ReliefRemedyTrackerSheet(
+                todayFlow = dash.logsByDay[dash.todayEpochDay]?.flow,
+                remedyStats = dash.remedyStats,
+                recentRemedies = dash.remedyLogs,
+                onLogRemedy = viewModel::logRemedy,
+                onDeleteRemedy = viewModel::deleteRemedy,
+                onDismiss = { viewModel.toggleReliefSheet(false) }
+            )
+        }
+
+        if (uiState.showE2eeSyncSheet) {
+            E2eeSyncSheet(
+                pairingCode = uiState.e2eePairingCode,
+                strictOffline = dash.settings.strictOfflineMode,
+                onRotateKey = viewModel::rotateE2eePairingCode,
+                onImportKey = viewModel::importE2eePairingCode,
+                onExportEncryptedFile = { e2eeExportLauncher.launch("Kala_Sync_E2EE.enc") },
+                onImportEncryptedFile = { e2eeImportLauncher.launch(arrayOf("application/octet-stream", "*/*")) },
+                onPushDrive = { viewModel.triggerDriveAction("E2EE_PUSH") },
+                onPullDrive = { viewModel.triggerDriveAction("E2EE_PULL") },
+                onDismiss = { viewModel.toggleE2eeSyncSheet(false) }
+            )
+        }
+
+        if (uiState.showPayloadPreview && uiState.payloadPreview != null) {
+            PiiPayloadPreviewDialog(
+                result = uiState.payloadPreview!!,
+                sanitizerEnabled = dash.settings.piiSanitizerEnabled,
+                onDismiss = viewModel::dismissPayloadPreview
+            )
+        }
+
+        uiState.availableUpdate?.let { upd ->
+            AppUpdateDialog(
+                update = upd,
+                progress = uiState.updateProgress,
+                onDownloadAndInstall = viewModel::downloadAndInstallUpdate,
+                onDismiss = viewModel::dismissUpdateDialog
+            )
         }
     }
 }

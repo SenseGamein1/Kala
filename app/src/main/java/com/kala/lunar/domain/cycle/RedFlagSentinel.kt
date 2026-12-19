@@ -6,8 +6,10 @@ import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.CyclePrediction
 import com.kala.lunar.domain.model.CycleRecord
 import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.FlowChangeRecord
 import com.kala.lunar.domain.model.FlowIntensity
 import com.kala.lunar.domain.model.RedFlagAlert
+import com.kala.lunar.domain.model.SoakRateSummary
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
@@ -15,14 +17,82 @@ object RedFlagSentinel {
 
     private val dateFmt = DateTimeFormatter.ofPattern("dd MMM yyyy")
 
+    fun evaluateSoakRate(
+        flowChanges: List<FlowChangeRecord>,
+        todayEpochDay: Long
+    ): SoakRateSummary {
+        val recent = flowChanges
+            .filter { it.epochDay >= todayEpochDay - 2 }
+            .sortedBy { it.timestampMs }
+        if (recent.isEmpty()) return SoakRateSummary()
+        val last = recent.last()
+        if (recent.size == 1) {
+            return SoakRateSummary(
+                lastChangeMs = last.timestampMs,
+                summaryText = "Last logged: ${last.productType.label} (${last.fullness.label}). Log the next change to compute exact soak interval."
+            )
+        }
+        val intervals = mutableListOf<Triple<Long, Boolean, Boolean>>() // minutes, prevHeavy, currHeavy
+        for (i in 1 until recent.size) {
+            val prev = recent[i - 1]
+            val curr = recent[i]
+            val mins = ((curr.timestampMs - prev.timestampMs) / 60_000L).coerceAtLeast(1L)
+            if (mins <= 720L) {
+                intervals += Triple(mins, prev.fullness.heavyFlag, curr.fullness.heavyFlag)
+            }
+        }
+        val latestMin = intervals.lastOrNull()?.first
+        var consecutiveRapid = 0
+        var maxConsecutiveRapid = 0
+        for ((mins, _, currHeavy) in intervals) {
+            if (mins < 120L && currHeavy) {
+                consecutiveRapid++
+                maxConsecutiveRapid = maxOf(maxConsecutiveRapid, consecutiveRapid)
+            } else {
+                consecutiveRapid = 0
+            }
+        }
+        val alertActive = maxConsecutiveRapid >= 2
+        val latestLabel = latestMin?.let {
+            val h = it / 60
+            val m = it % 60
+            if (h > 0) "${h}h ${m}m" else "${m}m"
+        } ?: "—"
+        val text = when {
+            alertActive -> "Rapid soak alert: $maxConsecutiveRapid consecutive changes under 2 hrs ($latestLabel latest)."
+            latestMin != null -> "Latest soak interval: $latestLabel (${last.productType.label}, ${last.fullness.label})."
+            else -> "Last logged: ${last.productType.label} (${last.fullness.label})."
+        }
+        return SoakRateSummary(
+            lastChangeMs = last.timestampMs,
+            latestIntervalMinutes = latestMin,
+            rapidIntervalsCount = maxConsecutiveRapid,
+            isAlertActive = alertActive,
+            summaryText = text
+        )
+    }
+
     fun evaluate(
         cycles: List<CycleRecord>,
         logs: List<DailyLogRecord>,
         prediction: CyclePrediction,
-        todayEpochDay: Long
+        todayEpochDay: Long,
+        flowChanges: List<FlowChangeRecord> = emptyList()
     ): List<RedFlagAlert> {
         val alerts = mutableListOf<RedFlagAlert>()
         val recentLogs = logs.filter { it.epochDay >= todayEpochDay - 14 }.sortedByDescending { it.epochDay }
+
+        // 0. Objective Pad/Cup soak-rate alert (ACOG rapid-soaking threshold)
+        val soak = evaluateSoakRate(flowChanges, todayEpochDay)
+        if (soak.isAlertActive) {
+            alerts += RedFlagAlert(
+                id = "rapid_soak_rate",
+                severity = AlertSeverity.CHECK_IN,
+                title = "Rapid pad/cup soaking detected (<2 hrs × ${soak.rapidIntervalsCount})",
+                summary = soak.summaryText,
+                nextStep = "Hydrate with ORS/electrolytes and rest. Per ACOG guidance, soaking ≥1 pad/tampon per hour for 2+ hours or rapid repeated soaking with dizziness warrants prompt medical advice."
+            )
+        }
 
         // 1. Large or repeated clots paired with weakness/low energy
         val largeClotOrHeavyWeakness = recentLogs.any { log ->

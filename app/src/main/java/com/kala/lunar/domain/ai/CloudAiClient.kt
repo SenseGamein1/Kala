@@ -136,9 +136,39 @@ private data class CloudShareAnalysisResponse(
 @Singleton
 class CloudAiClient @Inject constructor() {
 
+    @Volatile
+    private var strictOfflineMode: Boolean = false
+
+    @Volatile
+    private var piiSanitizerEnabled: Boolean = true
+
+    @Volatile
+    private var piiCustomTerms: String = ""
+
+    fun configurePrivacy(strictOffline: Boolean, sanitizePii: Boolean, customTerms: String) {
+        strictOfflineMode = strictOffline
+        piiSanitizerEnabled = sanitizePii
+        piiCustomTerms = customTerms
+    }
+
+    fun inspectOutboundPayload(sampleQuery: String, profile: ContextProfile): SanitizedPayloadResult {
+        val raw = "Profile summary: Age ${profile.exactAge}, baseline ${profile.baselineCycleLength}d, lifestyle: ${profile.lifestyleNotes}\nUser query: $sampleQuery"
+        return if (piiSanitizerEnabled) {
+            PiiSanitizer.sanitize(raw, profile, piiCustomTerms)
+        } else {
+            SanitizedPayloadResult(raw, emptyList())
+        }
+    }
+
     private val client = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(32, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            if (strictOfflineMode) {
+                throw java.io.IOException("Outbound request blocked by Strict Offline / Air-Gap Mode.")
+            }
+            chain.proceed(chain.request())
+        }
         .build()
 
     private val json = Json {
@@ -687,34 +717,41 @@ class CloudAiClient @Inject constructor() {
         customBaseUrl: String,
         systemPrompt: String,
         userPrompt: String
-    ): Pair<String, String> = when (provider) {
-        AiProvider.GEMINI -> callGeminiWithAutoFallback(apiKey, modelId, systemPrompt, userPrompt)
-        AiProvider.OPENAI -> {
-            val raw = callOpenAiCompatible(
-                providerLabel = "OpenAI",
-                endpoint = customBaseUrl.ifBlank { "https://api.openai.com/v1/chat/completions" },
-                apiKey = apiKey,
-                modelId = modelId,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                extraHeaders = emptyMap()
-            )
-            raw to modelId
+    ): Pair<String, String> {
+        if (strictOfflineMode) {
+            throw java.io.IOException("Strict Offline Mode is ON — outbound AI request blocked locally.")
         }
-        AiProvider.OPENROUTER -> {
-            val raw = callOpenAiCompatible(
-                providerLabel = "OpenRouter",
-                endpoint = customBaseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" },
-                apiKey = apiKey,
-                modelId = modelId,
-                systemPrompt = systemPrompt,
-                userPrompt = userPrompt,
-                extraHeaders = mapOf(
-                    "HTTP-Referer" to "https://github.com/SenseGamein1/Kala",
-                    "X-Title" to "Kala Lunar Companion"
+        val safeSys = if (piiSanitizerEnabled) PiiSanitizer.sanitize(systemPrompt, customTermsCsv = piiCustomTerms).sanitizedText else systemPrompt
+        val safeUsr = if (piiSanitizerEnabled) PiiSanitizer.sanitize(userPrompt, customTermsCsv = piiCustomTerms).sanitizedText else userPrompt
+        return when (provider) {
+            AiProvider.GEMINI -> callGeminiWithAutoFallback(apiKey, modelId, safeSys, safeUsr)
+            AiProvider.OPENAI -> {
+                val raw = callOpenAiCompatible(
+                    providerLabel = "OpenAI",
+                    endpoint = customBaseUrl.ifBlank { "https://api.openai.com/v1/chat/completions" },
+                    apiKey = apiKey,
+                    modelId = modelId,
+                    systemPrompt = safeSys,
+                    userPrompt = safeUsr,
+                    extraHeaders = emptyMap()
                 )
-            )
-            raw to modelId
+                raw to modelId
+            }
+            AiProvider.OPENROUTER -> {
+                val raw = callOpenAiCompatible(
+                    providerLabel = "OpenRouter",
+                    endpoint = customBaseUrl.ifBlank { "https://openrouter.ai/api/v1/chat/completions" },
+                    apiKey = apiKey,
+                    modelId = modelId,
+                    systemPrompt = safeSys,
+                    userPrompt = safeUsr,
+                    extraHeaders = mapOf(
+                        "HTTP-Referer" to "https://github.com/SenseGamein1/Kala",
+                        "X-Title" to "Kala Lunar Companion"
+                    )
+                )
+                raw to modelId
+            }
         }
     }
 

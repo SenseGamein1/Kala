@@ -8,6 +8,8 @@ import androidx.room.Transaction
 import com.kala.lunar.data.local.entity.ContextProfileEntity
 import com.kala.lunar.data.local.entity.CycleEntity
 import com.kala.lunar.data.local.entity.DailyLogEntity
+import com.kala.lunar.data.local.entity.FlowChangeEntity
+import com.kala.lunar.data.local.entity.RemedyLogEntity
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -68,6 +70,48 @@ interface ContextProfileDao {
 }
 
 @Dao
+interface FlowChangeDao {
+    @Query("SELECT * FROM flow_changes ORDER BY timestampMs DESC")
+    fun observeAll(): Flow<List<FlowChangeEntity>>
+
+    @Query("SELECT * FROM flow_changes ORDER BY timestampMs DESC")
+    suspend fun getAllOnce(): List<FlowChangeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: FlowChangeEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<FlowChangeEntity>)
+
+    @Query("DELETE FROM flow_changes WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM flow_changes")
+    suspend fun deleteAll()
+}
+
+@Dao
+interface RemedyLogDao {
+    @Query("SELECT * FROM remedy_logs ORDER BY timestampMs DESC")
+    fun observeAll(): Flow<List<RemedyLogEntity>>
+
+    @Query("SELECT * FROM remedy_logs ORDER BY timestampMs DESC")
+    suspend fun getAllOnce(): List<RemedyLogEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(item: RemedyLogEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<RemedyLogEntity>)
+
+    @Query("DELETE FROM remedy_logs WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM remedy_logs")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface BackupRestoreDao {
     @Transaction
     suspend fun replaceAll(
@@ -76,12 +120,24 @@ interface BackupRestoreDao {
         profileDao: ContextProfileDao,
         cycles: List<CycleEntity>,
         logs: List<DailyLogEntity>,
-        profile: ContextProfileEntity
+        profile: ContextProfileEntity,
+        flowChangeDao: FlowChangeDao? = null,
+        remedyLogDao: RemedyLogDao? = null,
+        flowChanges: List<FlowChangeEntity> = emptyList(),
+        remedyLogs: List<RemedyLogEntity> = emptyList()
     ) {
         cycleDao.deleteAll()
         dailyLogDao.deleteAll()
         cycleDao.insertAll(cycles)
         dailyLogDao.insertAll(logs)
         profileDao.upsert(profile)
+        if (flowChangeDao != null) {
+            flowChangeDao.deleteAll()
+            flowChangeDao.insertAll(flowChanges)
+        }
+        if (remedyLogDao != null) {
+            remedyLogDao.deleteAll()
+            remedyLogDao.insertAll(remedyLogs)
+        }
     }
 }

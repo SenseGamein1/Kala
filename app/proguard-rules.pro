@@ -22,3 +22,13 @@
 # OkHttp
 -dontwarn okhttp3.**
 -dontwarn okio.**
+
+# SQLCipher
+-keep class net.zetetic.database.sqlcipher.** { *; }
+-dontwarn net.zetetic.database.sqlcipher.**
+-keepclasseswithmembernames class * {
+    native <methods>;
+}
+
+# ZXing QR
+-dontwarn com.google.zxing.**

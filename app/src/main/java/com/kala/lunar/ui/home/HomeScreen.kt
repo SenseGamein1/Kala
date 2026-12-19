@@ -5,8 +5,11 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -18,6 +21,8 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -44,6 +49,7 @@ import androidx.compose.material.icons.rounded.IosShare
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Spa
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
@@ -89,6 +95,7 @@ import com.kala.lunar.domain.model.HormonePoint
 import com.kala.lunar.domain.model.TimelineDayForecast
 import com.kala.lunar.ui.components.AiCommandDock
 import com.kala.lunar.ui.components.HeroLunarOrb
+import com.kala.lunar.ui.components.KalaGlanceGlyph
 import com.kala.lunar.ui.theme.KalaColors
 import com.kala.lunar.ui.theme.KalaDisplayFont
 import com.kala.lunar.ui.theme.accentColor
@@ -132,6 +139,8 @@ fun HomeScreen(
     onOpenQuickLog: (Long) -> Unit,
     onOpenBreathing: () -> Unit,
     onOpenShareStudio: () -> Unit,
+    onOpenSoakTimer: () -> Unit,
+    onOpenReliefTracker: () -> Unit,
     onOpenProfileSheet: () -> Unit,
     onOpenGuide: () -> Unit,
     onOpenDoctorBrief: () -> Unit
@@ -168,7 +177,9 @@ fun HomeScreen(
 
     var showDatePicker by remember { mutableStateOf(false) }
     var selectedFeelingId by remember { mutableStateOf<String?>(null) }
+    var lastFeelingTile by remember { mutableStateOf<GlanceTileData?>(null) }
     var selectedCareId by remember { mutableStateOf<String?>(null) }
+    var lastCareTile by remember { mutableStateOf<GlanceTileData?>(null) }
     var expandWisdom by remember { mutableStateOf(false) }
 
     if (showDatePicker) {
@@ -422,15 +433,32 @@ fun HomeScreen(
                             selected = selectedFeelingId == tile.id,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                selectedFeelingId = if (selectedFeelingId == tile.id) null else tile.id
+                                if (selectedFeelingId == tile.id) {
+                                    selectedFeelingId = null
+                                } else {
+                                    lastFeelingTile = tile
+                                    selectedFeelingId = tile.id
+                                }
                             }
                         )
                     }
                 }
 
-                AnimatedVisibility(visible = selectedFeelingId != null) {
-                    val active = feelingTiles.firstOrNull { it.id == selectedFeelingId }
-                    active?.let { tile ->
+                // Keep cached tile populated during exit so closing animates just as smoothly as opening!
+                val currentFeelingTile = feelingTiles.firstOrNull { it.id == selectedFeelingId }
+                if (currentFeelingTile != null) lastFeelingTile = currentFeelingTile
+                AnimatedVisibility(
+                    visible = selectedFeelingId != null,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                        expandFrom = Alignment.Top
+                    ) + fadeIn(animationSpec = tween(220)),
+                    exit = shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
+                        shrinkTowards = Alignment.Top
+                    ) + fadeOut(animationSpec = tween(180))
+                ) {
+                    lastFeelingTile?.let { tile ->
                         ExpandedGlanceCard(
                             tile = tile,
                             onAskAi = {
@@ -452,15 +480,31 @@ fun HomeScreen(
                             selected = selectedCareId == tile.id,
                             modifier = Modifier.weight(1f),
                             onClick = {
-                                selectedCareId = if (selectedCareId == tile.id) null else tile.id
+                                if (selectedCareId == tile.id) {
+                                    selectedCareId = null
+                                } else {
+                                    lastCareTile = tile
+                                    selectedCareId = tile.id
+                                }
                             }
                         )
                     }
                 }
 
-                AnimatedVisibility(visible = selectedCareId != null) {
-                    val active = careTiles.firstOrNull { it.id == selectedCareId }
-                    active?.let { tile ->
+                val currentCareTile = careTiles.firstOrNull { it.id == selectedCareId }
+                if (currentCareTile != null) lastCareTile = currentCareTile
+                AnimatedVisibility(
+                    visible = selectedCareId != null,
+                    enter = expandVertically(
+                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                        expandFrom = Alignment.Top
+                    ) + fadeIn(animationSpec = tween(220)),
+                    exit = shrinkVertically(
+                        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
+                        shrinkTowards = Alignment.Top
+                    ) + fadeOut(animationSpec = tween(180))
+                ) {
+                    lastCareTile?.let { tile ->
                         ExpandedGlanceCard(
                             tile = tile,
                             onAskAi = {
@@ -493,7 +537,7 @@ fun HomeScreen(
             )
         }
 
-        // 6. Useful Companion Shortcuts Bar (replaced clunky direct log/water/breath buttons!)
+        // 6. Useful Daily Shortcuts Bar (Soak Timer + Relief Tracker + Check-In + Quick Log)
         item(key = "useful_shortcuts") {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -501,17 +545,24 @@ fun HomeScreen(
             ) {
                 ShortcutTile(
                     icon = Icons.Rounded.ChatBubbleOutline,
-                    label = "Check-In Texts",
+                    label = "Check-In",
                     tint = KalaColors.PhaseFollicular,
                     modifier = Modifier.weight(1f),
                     onClick = onOpenCheckInMessages
                 )
                 ShortcutTile(
-                    icon = Icons.Rounded.Spa,
-                    label = "Next Phase",
-                    tint = KalaColors.PhaseLuteal,
+                    icon = Icons.Rounded.WaterDrop,
+                    label = "Soak Timer",
+                    tint = if (dashboard.soakRate.isAlertActive) KalaColors.PhaseMenstrual else KalaColors.PhaseLuteal,
                     modifier = Modifier.weight(1f),
-                    onClick = { onSelectPreviewDate(dashboard.prediction.predictedNextStartEpochDay) }
+                    onClick = onOpenSoakTimer
+                )
+                ShortcutTile(
+                    icon = Icons.Rounded.Spa,
+                    label = "Relief Log",
+                    tint = KalaColors.RoseGold,
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenReliefTracker
                 )
                 ShortcutTile(
                     icon = Icons.Rounded.EditNote,
@@ -520,13 +571,35 @@ fun HomeScreen(
                     modifier = Modifier.weight(1f),
                     onClick = { onOpenQuickLog(effectiveDay) }
                 )
-                ShortcutTile(
-                    icon = Icons.Rounded.IosShare,
-                    label = "Share Card",
-                    tint = KalaColors.RoseGold,
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenShareStudio
-                )
+            }
+        }
+
+        // 6b. "What Helped Most Last Time" Mini-Card (during flow or approaching Day 1)
+        val topRelief = dashboard.remedyStats.firstOrNull()
+        if (topRelief != null && (timeline.phase == CyclePhase.MENSTRUAL || dashboard.prediction.daysUntilNextPeriod <= 5)) {
+            item(key = "what_helped_last_time") {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(KalaColors.PhaseOvulatory.copy(alpha = if (KalaColors.isDark) 0.14f else 0.10f))
+                        .border(0.8.dp, KalaColors.PhaseOvulatory.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
+                        .clickable(onClick = onOpenReliefTracker)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    KalaGlanceGlyph(id = "warmth", tint = KalaColors.PhaseOvulatory, size = 28.dp)
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("What helped most last time", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.PhaseOvulatory)
+                        Text(
+                            "${topRelief.remedyType.label} • rated ${String.format("%.1f", topRelief.avgRating)}/5 (${topRelief.uses}×)",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = KalaColors.StarlightIvory
+                        )
+                    }
+                    Text("Log →", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.RoseGold)
+                }
             }
         }
 
@@ -606,7 +679,11 @@ private fun QuickGlanceSymbolTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Text(text = tile.emoji, fontSize = 20.sp)
+        KalaGlanceGlyph(
+            id = tile.id,
+            tint = if (selected) tile.accent else tile.accent.copy(alpha = 0.88f),
+            size = 28.dp
+        )
         Text(
             text = tile.label,
             fontSize = 10.sp,
@@ -644,13 +721,16 @@ private fun ExpandedGlanceCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = "${tile.emoji} ${tile.label} • ${tile.badge}",
-                fontFamily = KalaDisplayFont,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = tile.accent
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                KalaGlanceGlyph(id = tile.id, tint = tile.accent, size = 24.dp)
+                Text(
+                    text = "${tile.label} • ${tile.badge}",
+                    fontFamily = KalaDisplayFont,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = tile.accent
+                )
+            }
             Text(
                 text = "Hide",
                 fontSize = 11.sp,
@@ -673,6 +753,7 @@ private fun ExpandedGlanceCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun HormoneTimelineSliderCard(
     dashboard: KalaDashboardSnapshot,
@@ -844,12 +925,17 @@ private fun HormoneTimelineSliderCard(
 
                 val cursorColor = phaseColor
                 val dotCore = KalaColors.StarlightIvory
+                val smoothDayIndex by animateFloatAsState(
+                    targetValue = (activeCycleDay - 1).toFloat(),
+                    animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                    label = "home_curve_cursor"
+                )
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val padTop = 8.dp.toPx()
                     val padBot = 10.dp.toPx()
                     val chartH = size.height - padTop - padBot
                     val stepX = size.width / (totalDays - 1).toFloat()
-                    val cursorX = (activeCycleDay - 1) * stepX
+                    val cursorX = smoothDayIndex * stepX
                     drawLine(
                         color = cursorColor.copy(alpha = 0.85f),
                         start = Offset(cursorX, 0f),
@@ -859,21 +945,51 @@ private fun HormoneTimelineSliderCard(
                     )
                     curve.getOrNull(activeCycleDay - 1)?.let { pt ->
                         val estY = padTop + chartH * (1f - pt.estrogenNormalized)
-                        drawCircle(cursorColor.copy(alpha = 0.36f), radius = 8.dp.toPx(), center = Offset(cursorX, estY))
-                        drawCircle(dotCore, radius = 3.8.dp.toPx(), center = Offset(cursorX, estY))
+                        val progY = padTop + chartH * (1f - pt.progesteroneNormalized)
+                        drawCircle(cursorColor.copy(alpha = 0.34f), radius = 8.dp.toPx(), center = Offset(cursorX, estY))
+                        drawCircle(dotCore, radius = 3.6.dp.toPx(), center = Offset(cursorX, estY))
+                        drawCircle(KalaColors.PhaseLuteal.copy(alpha = 0.85f), radius = 3.0.dp.toPx(), center = Offset(cursorX, progY))
                     }
                 }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 listOf(0, totalDays / 3, (totalDays * 2) / 3, totalDays - 1).forEach { idx ->
                     val labelDate = LocalDate.ofEpochDay(activeStart + idx).format(dateFmt)
-                    Text(labelDate, fontSize = 10.sp, color = KalaColors.LavenderDim)
+                    Text(labelDate, fontSize = 9.5.sp, color = KalaColors.LavenderDim)
                 }
             }
+
+            // Visual Line Legend explaining what each graph curve means + active small date
+            val activeDateChip = LocalDate.ofEpochDay(effectiveDay).format(dateFmt)
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                GraphLegendPill(color = KalaColors.PhaseOvulatory, label = "Estrogen", role = "Energy")
+                GraphLegendPill(color = KalaColors.PhaseLuteal, label = "Progesterone", role = "Calm")
+                GraphLegendPill(color = KalaColors.PhaseFollicular, label = "LH Surge", role = "Peak")
+                Text(
+                    text = "Day ${timeline.cycleDay} • $activeDateChip",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = phaseColor,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(phaseColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                )
+            }
+            Text(
+                text = "FIGO/ACOG normative ovulatory curve • drag or slide to preview dates",
+                fontSize = 9.2.sp,
+                color = KalaColors.LavenderDim.copy(alpha = 0.85f)
+            )
         }
 
         val sliderFrac = ((sliderOffset + 60f) / 120f).coerceIn(0f, 1f)
@@ -983,6 +1099,25 @@ private fun HormoneTimelineSliderCard(
                 modifier = Modifier.clickable { onAskAboutDay(dateStr) }
             )
         }
+    }
+}
+
+@Composable
+private fun GraphLegendPill(color: Color, label: String, role: String) {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(
+            modifier = Modifier
+                .width(12.dp)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Text(
+            text = "$label ($role)",
+            fontSize = 9.5.sp,
+            color = KalaColors.LavenderMuted,
+            maxLines = 1
+        )
     }
 }
 

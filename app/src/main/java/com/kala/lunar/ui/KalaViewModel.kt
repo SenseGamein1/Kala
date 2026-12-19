@@ -18,9 +18,15 @@ import com.kala.lunar.domain.model.AiAssistantResponse
 import com.kala.lunar.domain.model.AiChatTurn
 import com.kala.lunar.domain.model.AiProposedAction
 import com.kala.lunar.domain.model.AiProvider
+import com.kala.lunar.domain.model.AppUpdateInfo
 import com.kala.lunar.domain.model.ContextProfile
 import com.kala.lunar.domain.model.DailyLogRecord
+import com.kala.lunar.domain.model.HygieneProductType
+import com.kala.lunar.domain.model.ProductFullness
 import com.kala.lunar.domain.model.ProposedActionType
+import com.kala.lunar.domain.model.RemedyType
+import com.kala.lunar.domain.model.SafetySnapshotMeta
+import com.kala.lunar.domain.ai.SanitizedPayloadResult
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -58,6 +64,16 @@ data class KalaUiState(
     val showProfileSheet: Boolean = false,
     val showGuideOnboarding: Boolean = false,
     val showCheckInMessages: Boolean = false,
+    val showSoakTimerSheet: Boolean = false,
+    val showReliefSheet: Boolean = false,
+    val showE2eeSyncSheet: Boolean = false,
+    val showPayloadPreview: Boolean = false,
+    val payloadPreview: SanitizedPayloadResult? = null,
+    val e2eePairingCode: String = "",
+    val safetySnapshots: List<SafetySnapshotMeta> = emptyList(),
+    val availableUpdate: AppUpdateInfo? = null,
+    val updateProgress: Float? = null,
+    val isCheckingUpdate: Boolean = false,
     val doctorBriefText: String? = null,
     val summaryOptions: SummaryExportOptions = SummaryExportOptions(),
     val aiTestResult: String? = null,
@@ -95,6 +111,16 @@ private data class ModalState(
     val showProfileSheet: Boolean = false,
     val showGuideOnboarding: Boolean? = null,
     val showCheckInMessages: Boolean = false,
+    val showSoakTimerSheet: Boolean = false,
+    val showReliefSheet: Boolean = false,
+    val showE2eeSyncSheet: Boolean = false,
+    val showPayloadPreview: Boolean = false,
+    val payloadPreview: SanitizedPayloadResult? = null,
+    val e2eePairingCode: String = "",
+    val safetySnapshots: List<SafetySnapshotMeta> = emptyList(),
+    val availableUpdate: AppUpdateInfo? = null,
+    val updateProgress: Float? = null,
+    val isCheckingUpdate: Boolean = false,
     val doctorBriefText: String? = null,
     val summaryOptions: SummaryExportOptions = SummaryExportOptions(),
     val aiTestResult: String? = null,
@@ -143,6 +169,16 @@ class KalaViewModel @Inject constructor(
             showProfileSheet = m.showProfileSheet,
             showGuideOnboarding = guideVisible,
             showCheckInMessages = m.showCheckInMessages,
+            showSoakTimerSheet = m.showSoakTimerSheet,
+            showReliefSheet = m.showReliefSheet,
+            showE2eeSyncSheet = m.showE2eeSyncSheet,
+            showPayloadPreview = m.showPayloadPreview,
+            payloadPreview = m.payloadPreview,
+            e2eePairingCode = m.e2eePairingCode,
+            safetySnapshots = m.safetySnapshots,
+            availableUpdate = m.availableUpdate,
+            updateProgress = m.updateProgress,
+            isCheckingUpdate = m.isCheckingUpdate,
             doctorBriefText = m.doctorBriefText,
             summaryOptions = m.summaryOptions,
             aiTestResult = m.aiTestResult,
@@ -154,6 +190,11 @@ class KalaViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             repository.ensureDefaultsAndSchedules()
+            refreshSafetySnapshots()
+            // Subtle daily release check (skipped automatically when Strict Offline Mode is enabled)
+            repository.checkForAppUpdate(force = false).onSuccess { info ->
+                if (info != null) modalState.update { it.copy(availableUpdate = info) }
+            }
         }
     }
 
@@ -445,6 +486,168 @@ class KalaViewModel @Inject constructor(
     fun toggleAiWizard(show: Boolean) = modalState.update { it.copy(showAiWizard = show, aiTestResult = null) }
     fun toggleProfileSheet(show: Boolean) = modalState.update { it.copy(showProfileSheet = show) }
     fun toggleCheckInMessages(show: Boolean) = modalState.update { it.copy(showCheckInMessages = show) }
+    fun toggleSoakTimerSheet(show: Boolean) = modalState.update { it.copy(showSoakTimerSheet = show) }
+    fun toggleReliefSheet(show: Boolean) = modalState.update { it.copy(showReliefSheet = show) }
+    fun toggleE2eeSyncSheet(show: Boolean) {
+        modalState.update {
+            it.copy(
+                showE2eeSyncSheet = show,
+                e2eePairingCode = if (show) repository.getOrCreateE2eePairingCode() else it.e2eePairingCode
+            )
+        }
+    }
+    fun dismissUpdateDialog() = modalState.update { it.copy(availableUpdate = null, updateProgress = null) }
+    fun dismissPayloadPreview() = modalState.update { it.copy(showPayloadPreview = false) }
+
+    fun logFlowChange(product: HygieneProductType, fullness: ProductFullness, notes: String) {
+        viewModelScope.launch {
+            repository.logFlowChange(product, fullness, notes)
+            _events.emit(KalaUiEvent.ShowMessage("${product.label} change logged (${fullness.label})"))
+        }
+    }
+
+    fun deleteFlowChange(id: Long) {
+        viewModelScope.launch { repository.deleteFlowChange(id) }
+    }
+
+    fun logRemedy(type: RemedyType, rating: Int, notes: String) {
+        viewModelScope.launch {
+            repository.logRemedy(type, rating, notes)
+            _events.emit(KalaUiEvent.ShowMessage("Saved ${type.label} ($rating/5)"))
+        }
+    }
+
+    fun deleteRemedy(id: Long) {
+        viewModelScope.launch { repository.deleteRemedy(id) }
+    }
+
+    fun refreshSafetySnapshots() {
+        viewModelScope.launch {
+            val snaps = repository.listSafetySnapshots()
+            modalState.update { it.copy(safetySnapshots = snaps) }
+        }
+    }
+
+    fun captureManualSnapshot() {
+        viewModelScope.launch {
+            val res = repository.captureManualSnapshot()
+            refreshSafetySnapshots()
+            _events.emit(KalaUiEvent.ShowMessage(res.fold(onSuccess = { "Encrypted safety snapshot saved" }, onFailure = { "Snapshot failed: ${it.message}" })))
+        }
+    }
+
+    fun restoreSafetySnapshot(fileName: String) {
+        viewModelScope.launch {
+            val res = repository.restoreSafetySnapshot(fileName)
+            refreshSafetySnapshots()
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "Restore failed: ${it.message}" }))
+        }
+    }
+
+    fun setStrictOfflineMode(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.setStrictOfflineMode(enabled)
+            _events.emit(
+                KalaUiEvent.ShowMessage(
+                    if (enabled) "Strict Offline Mode ON — all outbound HTTP blocked"
+                    else "Online features enabled (AI / Drive / Updates)"
+                )
+            )
+        }
+    }
+
+    fun updatePiiSanitizer(enabled: Boolean, customTerms: String) {
+        viewModelScope.launch {
+            repository.updatePiiSanitizer(enabled, customTerms)
+        }
+    }
+
+    fun openPayloadPreview(sampleQuery: String) {
+        val profile = uiState.value.dashboard?.profile ?: return
+        val res = repository.inspectOutboundPayload(
+            sampleQuery.ifBlank { "How is she feeling today? My email is user@example.com and phone +91 9876543210." },
+            profile
+        )
+        modalState.update { it.copy(showPayloadPreview = true, payloadPreview = res) }
+    }
+
+    fun importExternalHistory(uri: Uri, displayName: String = "") {
+        viewModelScope.launch {
+            val res = repository.importExternalHistoryUri(uri, displayName)
+            refreshSafetySnapshots()
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "Import failed: ${it.message}" }))
+        }
+    }
+
+    fun importE2eePairingCode(raw: String) {
+        val res = repository.importE2eePairingCode(raw)
+        viewModelScope.launch {
+            res.fold(
+                onSuccess = { code ->
+                    modalState.update { it.copy(e2eePairingCode = code) }
+                    _events.emit(KalaUiEvent.ShowMessage("E2EE pairing key updated"))
+                },
+                onFailure = { err ->
+                    _events.emit(KalaUiEvent.ShowMessage("Invalid key: ${err.message}"))
+                }
+            )
+        }
+    }
+
+    fun rotateE2eePairingCode() {
+        viewModelScope.launch {
+            val code = repository.rotateE2eePairingCode()
+            modalState.update { it.copy(e2eePairingCode = code) }
+            _events.emit(KalaUiEvent.ShowMessage("Generated fresh 256-bit E2EE pairing key"))
+        }
+    }
+
+    fun exportE2eeSyncFile(uri: Uri) {
+        viewModelScope.launch {
+            val res = repository.exportE2eeSyncToUri(uri)
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "E2EE export failed: ${it.message}" }))
+        }
+    }
+
+    fun importE2eeSyncFile(uri: Uri) {
+        viewModelScope.launch {
+            val res = repository.importAndMergeE2eeSyncFromUri(uri)
+            refreshSafetySnapshots()
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "E2EE merge failed: ${it.message}" }))
+        }
+    }
+
+    fun checkForUpdatesManually() {
+        modalState.update { it.copy(isCheckingUpdate = true) }
+        viewModelScope.launch {
+            val res = repository.checkForAppUpdate(force = true)
+            modalState.update { it.copy(isCheckingUpdate = false) }
+            res.fold(
+                onSuccess = { info ->
+                    if (info != null) {
+                        modalState.update { it.copy(availableUpdate = info) }
+                    } else {
+                        _events.emit(KalaUiEvent.ShowMessage("You're on the latest Kalā release!"))
+                    }
+                },
+                onFailure = { err ->
+                    _events.emit(KalaUiEvent.ShowMessage(err.message ?: "Update check failed"))
+                }
+            )
+        }
+    }
+
+    fun downloadAndInstallUpdate() {
+        val upd = uiState.value.availableUpdate ?: return
+        modalState.update { it.copy(updateProgress = 0.02f) }
+        viewModelScope.launch {
+            val res = repository.downloadAndInstallUpdate(upd) { frac ->
+                modalState.update { it.copy(updateProgress = frac) }
+            }
+            modalState.update { it.copy(updateProgress = null) }
+            _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "Update download failed: ${it.message}" }))
+        }
+    }
 
     fun toggleGuideOnboarding(show: Boolean) {
         modalState.update { it.copy(showGuideOnboarding = show) }
@@ -660,10 +863,12 @@ class KalaViewModel @Inject constructor(
     }
 
     private suspend fun executeDriveWithToken(token: String, action: String) {
-        val res = if (action == "RESTORE") {
-            repository.restoreFromDrive(token)
-        } else {
-            repository.backupNowToDrive(token).map { "Backed up Kala_Cycle_Journal.md to Google Drive" }
+        val res = when (action) {
+            "RESTORE" -> repository.restoreFromDrive(token).also { refreshSafetySnapshots() }
+            "E2EE_PUSH" -> repository.pushE2eeSyncToDrive(token)
+            "E2EE_PULL" -> repository.pullAndMergeE2eeSyncFromDrive(token).also { refreshSafetySnapshots() }
+            "SNAPSHOT_UPLOAD" -> repository.uploadLatestSnapshotToDrive(token)
+            else -> repository.backupNowToDrive(token).map { "Backed up Kala_Cycle_Journal.md to Google Drive" }
         }
         _events.emit(KalaUiEvent.ShowMessage(res.getOrElse { "Drive sync failed: ${it.message}" }))
     }

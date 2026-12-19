@@ -7,14 +7,21 @@ import androidx.glance.appwidget.updateAll
 import com.kala.lunar.data.backup.BackupSyncWorker
 import com.kala.lunar.data.backup.DriveAuthState
 import com.kala.lunar.data.backup.GoogleDriveBackupClient
+import com.kala.lunar.data.backup.SafetySnapshotManager
 import com.kala.lunar.data.local.DemoSeeder
 import com.kala.lunar.data.local.dao.BackupRestoreDao
 import com.kala.lunar.data.local.dao.ContextProfileDao
 import com.kala.lunar.data.local.dao.CycleDao
 import com.kala.lunar.data.local.dao.DailyLogDao
+import com.kala.lunar.data.local.dao.FlowChangeDao
+import com.kala.lunar.data.local.dao.RemedyLogDao
 import com.kala.lunar.data.local.entity.ContextProfileEntity
 import com.kala.lunar.data.local.entity.CycleEntity
 import com.kala.lunar.data.local.entity.DailyLogEntity
+import com.kala.lunar.data.local.entity.FlowChangeEntity
+import com.kala.lunar.data.local.entity.RemedyLogEntity
+import com.kala.lunar.data.security.KalaCryptoStore
+import com.kala.lunar.data.update.AppUpdateChecker
 import com.kala.lunar.data.notification.DiscretionManager
 import com.kala.lunar.data.notification.StealthNotificationWorker
 import com.kala.lunar.data.preferences.AppIconStyle
@@ -26,10 +33,25 @@ import com.kala.lunar.domain.ai.CloudAiClient
 import com.kala.lunar.domain.ai.HybridCompanionEngine
 import com.kala.lunar.domain.astronomy.ChandraKalaEngine
 import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
+import com.kala.lunar.domain.backup.E2eeSyncCodec
+import com.kala.lunar.domain.backup.ExternalHistoryImporter
 import com.kala.lunar.domain.backup.MarkdownJournalCodec
 import com.kala.lunar.domain.cycle.AdaptiveCyclePredictor
 import com.kala.lunar.domain.cycle.HormoneCurveEngine
+import com.kala.lunar.domain.cycle.PersonalRhythmMiner
 import com.kala.lunar.domain.cycle.RedFlagSentinel
+import com.kala.lunar.domain.ai.SanitizedPayloadResult
+import com.kala.lunar.domain.model.AppUpdateInfo
+import com.kala.lunar.domain.model.CycleSideBySideComparison
+import com.kala.lunar.domain.model.FlowChangeRecord
+import com.kala.lunar.domain.model.HygieneProductType
+import com.kala.lunar.domain.model.PersonalPatternInsight
+import com.kala.lunar.domain.model.ProductFullness
+import com.kala.lunar.domain.model.RemedyEffectivenessStat
+import com.kala.lunar.domain.model.RemedyLogRecord
+import com.kala.lunar.domain.model.RemedyType
+import com.kala.lunar.domain.model.SafetySnapshotMeta
+import com.kala.lunar.domain.model.SoakRateSummary
 import com.kala.lunar.domain.model.AiAssistantResponse
 import com.kala.lunar.domain.model.AiChatTurn
 import com.kala.lunar.domain.model.AiConnectionTestResult
@@ -102,6 +124,12 @@ data class KalaDashboardSnapshot(
     val calendarMonths: List<CalendarMonthData>,
     val dailyWisdom: DailyWisdomBundle,
     val shareAnalysis: ShareSummaryAnalysis,
+    val flowChanges: List<FlowChangeRecord> = emptyList(),
+    val remedyLogs: List<RemedyLogRecord> = emptyList(),
+    val soakRate: SoakRateSummary = SoakRateSummary(),
+    val personalPatterns: List<PersonalPatternInsight> = emptyList(),
+    val cycleComparison: CycleSideBySideComparison? = null,
+    val remedyStats: List<RemedyEffectivenessStat> = emptyList(),
     val settings: KalaSettings
 )
 
@@ -111,27 +139,46 @@ class KalaRepository @Inject constructor(
     private val cycleDao: CycleDao,
     private val dailyLogDao: DailyLogDao,
     private val profileDao: ContextProfileDao,
+    private val flowChangeDao: FlowChangeDao,
+    private val remedyLogDao: RemedyLogDao,
     private val backupRestoreDao: BackupRestoreDao,
     private val preferences: KalaPreferences,
     private val hybridAi: HybridCompanionEngine,
     private val cloudAiClient: CloudAiClient,
     private val driveClient: GoogleDriveBackupClient,
+    private val snapshotManager: SafetySnapshotManager,
+    private val cryptoStore: KalaCryptoStore,
+    private val updateChecker: AppUpdateChecker,
     private val discretionManager: DiscretionManager,
     private val demoSeeder: DemoSeeder
 ) {
 
     val settingsFlow: Flow<KalaSettings> = preferences.settingsFlow
 
+    @Suppress("UNCHECKED_CAST")
     val dashboardFlow: Flow<KalaDashboardSnapshot> = combine(
         cycleDao.observeAll(),
         dailyLogDao.observeAll(),
         profileDao.observeProfile(),
-        preferences.settingsFlow
-    ) { cycleEntities, logEntities, profileEntity, settings ->
+        preferences.settingsFlow,
+        combine(flowChangeDao.observeAll(), remedyLogDao.observeAll()) { f, r -> f to r }
+    ) { cycleEntities, logEntities, profileEntity, settings, extraPair ->
+        val flowEntities = extraPair.first
+        val remedyEntities = extraPair.second
+
+        // Keep OkHttp air-gap & PII sanitizer synchronized immediately on every settings emission
+        cloudAiClient.configurePrivacy(
+            strictOffline = settings.strictOfflineMode,
+            sanitizePii = settings.piiSanitizerEnabled,
+            customTerms = settings.piiCustomTerms
+        )
+
         val today = LocalDate.now().toEpochDay()
         val profile = profileEntity?.toDomain() ?: ContextProfile()
         val cycles = cycleEntities.map { it.toDomain() }
         val logs = logEntities.map { it.toDomain() }
+        val flowChanges = flowEntities.map { it.toDomain() }
+        val remedyLogs = remedyEntities.map { it.toDomain() }
         val logsByDay = logs.associateBy { it.epochDay }
         val prediction = AdaptiveCyclePredictor.predict(cycles, logs, profile, today)
         val lunar = MeeusLunarCalculator.calculateForDate(
@@ -143,9 +190,13 @@ class KalaRepository @Inject constructor(
         val todayLog = logsByDay[today]
         val feeling = CareKnowledgeEngine.buildFeelingForecast(prediction, todayLog, profile)
         val actions = CareKnowledgeEngine.buildThoughtfulActions(prediction, todayLog, profile, lunar)
-        val alerts = RedFlagSentinel.evaluate(cycles, logs, prediction, today)
+        val soakRate = RedFlagSentinel.evaluateSoakRate(flowChanges, today)
+        val alerts = RedFlagSentinel.evaluate(cycles, logs, prediction, today, flowChanges)
         val variability = AdaptiveCyclePredictor.summarizeVariability(cycles, logs, profile)
         val phasePatterns = AdaptiveCyclePredictor.summarizePhasePatterns(cycles, logs, prediction)
+        val personalPatterns = PersonalRhythmMiner.minePatterns(cycles, logs, remedyLogs, profile)
+        val cycleComparison = PersonalRhythmMiner.compareLastTwoCycles(cycles, logs, remedyLogs, prediction, today)
+        val remedyStats = PersonalRhythmMiner.computeRemedyStats(remedyLogs)
         val hydrationGoalMl = AdaptiveCyclePredictor.recommendedHydrationMl(profile.weightKg)
         val hydrationGoalCups = AdaptiveCyclePredictor.recommendedHydrationCups(profile.weightKg)
         val hormoneCurve = HormoneCurveEngine.generateCurve(
@@ -189,6 +240,12 @@ class KalaRepository @Inject constructor(
             calendarMonths = calendarMonths,
             dailyWisdom = dailyWisdom,
             shareAnalysis = shareAnalysis,
+            flowChanges = flowChanges,
+            remedyLogs = remedyLogs,
+            soakRate = soakRate,
+            personalPatterns = personalPatterns,
+            cycleComparison = cycleComparison,
+            remedyStats = remedyStats,
             settings = settings
         )
     }.flowOn(Dispatchers.Default)
@@ -714,14 +771,19 @@ class KalaRepository @Inject constructor(
     suspend fun setShowChandraKala(show: Boolean) = preferences.setShowChandraKalaCard(show)
     suspend fun setOnboardingCompleted(done: Boolean) = preferences.setOnboardingCompleted(done)
 
+    suspend fun buildCurrentBackupPayload(): KalaBackupPayload = KalaBackupPayload(
+        schemaVersion = 3,
+        exportedAtEpochMs = System.currentTimeMillis(),
+        appVersion = com.kala.lunar.BuildConfig.VERSION_NAME.substringBefore("-"),
+        profile = profileDao.getProfileOnce()?.toDomain() ?: ContextProfile(),
+        cycles = cycleDao.getAllOnce().map { it.toDomain() },
+        dailyLogs = dailyLogDao.getAllOnce().map { it.toDomain() },
+        flowChanges = flowChangeDao.getAllOnce().map { it.toDomain() },
+        remedyLogs = remedyLogDao.getAllOnce().map { it.toDomain() }
+    )
+
     suspend fun compileCurrentBackupMarkdown(): String {
-        val payload = KalaBackupPayload(
-            exportedAtEpochMs = System.currentTimeMillis(),
-            profile = profileDao.getProfileOnce()?.toDomain() ?: ContextProfile(),
-            cycles = cycleDao.getAllOnce().map { it.toDomain() },
-            dailyLogs = dailyLogDao.getAllOnce().map { it.toDomain() }
-        )
-        return MarkdownJournalCodec.encode(payload)
+        return MarkdownJournalCodec.encode(buildCurrentBackupPayload())
     }
 
     suspend fun exportToSafUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
@@ -743,9 +805,47 @@ class KalaRepository @Inject constructor(
         }
     }
 
+    suspend fun importExternalHistoryUri(uri: Uri, displayName: String = ""): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val raw = context.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                ?: error("Unable to read selected file")
+            if (raw.contains("<!-- KALA_DATA_START -->")) {
+                return@runCatching restoreFromMarkdown(raw).getOrThrow()
+            }
+            val parsed = ExternalHistoryImporter.parse(raw, displayName).getOrThrow()
+            val current = buildCurrentBackupPayload()
+            snapshotManager.captureSnapshot(current, "Before CSV/JSON import")
+            val merged = E2eeSyncCodec.mergePayloads(
+                current,
+                KalaBackupPayload(
+                    exportedAtEpochMs = 0L, // keep current profile
+                    profile = current.profile,
+                    cycles = parsed.cycles,
+                    dailyLogs = parsed.logs
+                )
+            )
+            backupRestoreDao.replaceAll(
+                cycleDao = cycleDao,
+                dailyLogDao = dailyLogDao,
+                profileDao = profileDao,
+                cycles = merged.cycles.map { CycleEntity.fromDomain(it) },
+                logs = merged.dailyLogs.map { DailyLogEntity.fromDomain(it) },
+                profile = ContextProfileEntity.fromDomain(merged.profile),
+                flowChangeDao = flowChangeDao,
+                remedyLogDao = remedyLogDao,
+                flowChanges = merged.flowChanges.map { FlowChangeEntity.fromDomain(it) },
+                remedyLogs = merged.remedyLogs.map { RemedyLogEntity.fromDomain(it) }
+            )
+            onDataMutated()
+            "Imported via ${parsed.detectedFormat}: ${parsed.cycles.size} cycles & ${parsed.logs.size} logs merged (snapshot saved)"
+        }
+    }
+
     suspend fun restoreFromMarkdown(markdown: String): Result<String> {
         val decoded = MarkdownJournalCodec.decode(markdown)
         return decoded.map { result ->
+            val current = buildCurrentBackupPayload()
+            snapshotManager.captureSnapshot(current, "Before restore")
             val p = result.payload
             backupRestoreDao.replaceAll(
                 cycleDao = cycleDao,
@@ -753,16 +853,194 @@ class KalaRepository @Inject constructor(
                 profileDao = profileDao,
                 cycles = p.cycles.map { CycleEntity.fromDomain(it) },
                 logs = p.dailyLogs.map { DailyLogEntity.fromDomain(it) },
-                profile = ContextProfileEntity.fromDomain(p.profile)
+                profile = ContextProfileEntity.fromDomain(p.profile),
+                flowChangeDao = flowChangeDao,
+                remedyLogDao = remedyLogDao,
+                flowChanges = p.flowChanges.map { FlowChangeEntity.fromDomain(it) },
+                remedyLogs = p.remedyLogs.map { RemedyLogEntity.fromDomain(it) }
             )
             preferences.recordBackupResult(System.currentTimeMillis(), "Restored (${p.cycles.size} cycles)")
-            "Restored ${p.cycles.size} cycles & ${p.dailyLogs.size} logs (checksum verified)"
+            onDataMutated()
+            "Restored ${p.cycles.size} cycles & ${p.dailyLogs.size} logs (checksum verified; snapshot saved)"
+        }
+    }
+
+    suspend fun logFlowChange(product: HygieneProductType, fullness: ProductFullness, notes: String = "") {
+        val today = LocalDate.now().toEpochDay()
+        flowChangeDao.insert(
+            FlowChangeEntity(
+                epochDay = today,
+                timestampMs = System.currentTimeMillis(),
+                productType = product.name,
+                fullness = fullness.name,
+                notes = notes.trim()
+            )
+        )
+        onDataMutated()
+    }
+
+    suspend fun deleteFlowChange(id: Long) {
+        flowChangeDao.deleteById(id)
+        onDataMutated()
+    }
+
+    suspend fun logRemedy(type: RemedyType, effectiveness: Int, notes: String = "", epochDay: Long = LocalDate.now().toEpochDay()) {
+        remedyLogDao.insert(
+            RemedyLogEntity(
+                epochDay = epochDay,
+                timestampMs = System.currentTimeMillis(),
+                remedyType = type.name,
+                effectiveness = effectiveness.coerceIn(1, 5),
+                notes = notes.trim()
+            )
+        )
+        onDataMutated()
+    }
+
+    suspend fun deleteRemedy(id: Long) {
+        remedyLogDao.deleteById(id)
+        onDataMutated()
+    }
+
+    suspend fun listSafetySnapshots(): List<SafetySnapshotMeta> = snapshotManager.listSnapshots()
+
+    suspend fun captureManualSnapshot(reason: String = "Manual safety snapshot"): Result<SafetySnapshotMeta> {
+        return snapshotManager.captureSnapshot(buildCurrentBackupPayload(), reason)
+    }
+
+    suspend fun restoreSafetySnapshot(fileName: String): Result<String> {
+        val md = snapshotManager.readSnapshotMarkdown(fileName)
+        return md.fold(
+            onSuccess = { restoreFromMarkdown(it) },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun setStrictOfflineMode(enabled: Boolean) {
+        preferences.setStrictOfflineMode(enabled)
+        cloudAiClient.configurePrivacy(enabled, preferences.settingsFlow.first().piiSanitizerEnabled, preferences.settingsFlow.first().piiCustomTerms)
+    }
+
+    suspend fun updatePiiSanitizer(enabled: Boolean, customTerms: String) {
+        preferences.updatePiiSanitizer(enabled, customTerms)
+        cloudAiClient.configurePrivacy(preferences.settingsFlow.first().strictOfflineMode, enabled, customTerms)
+    }
+
+    fun inspectOutboundPayload(sampleQuery: String, profile: ContextProfile): SanitizedPayloadResult {
+        return cloudAiClient.inspectOutboundPayload(sampleQuery, profile)
+    }
+
+    fun getOrCreateE2eePairingCode(): String = E2eeSyncCodec.formatPairingCode(cryptoStore.getOrCreateE2eeSyncKeyBase64())
+
+    fun importE2eePairingCode(raw: String): Result<String> = E2eeSyncCodec.extractKeyFromPairingCode(raw).map { key ->
+        cryptoStore.setE2eeSyncKeyBase64(key)
+        E2eeSyncCodec.formatPairingCode(key)
+    }
+
+    suspend fun rotateE2eePairingCode(): String {
+        val fresh = E2eeSyncCodec.generateKeyBase64()
+        cryptoStore.setE2eeSyncKeyBase64(fresh)
+        return E2eeSyncCodec.formatPairingCode(fresh)
+    }
+
+    suspend fun exportE2eeSyncToUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val key = cryptoStore.getOrCreateE2eeSyncKeyBase64()
+            val enc = E2eeSyncCodec.encrypt(buildCurrentBackupPayload(), key).getOrThrow()
+            context.contentResolver.openOutputStream(uri)?.use { it.write(enc) }
+                ?: error("Could not open export destination")
+            "Exported AES-256-GCM E2EE sync file"
+        }
+    }
+
+    suspend fun importAndMergeE2eeSyncFromUri(uri: Uri): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.readBytes()
+                ?: error("Could not read sync file")
+            mergeE2eeBytes(bytes).getOrThrow()
+        }
+    }
+
+    suspend fun pushE2eeSyncToDrive(accessToken: String): Result<String> {
+        if (preferences.settingsFlow.first().strictOfflineMode) {
+            return Result.failure(IllegalStateException("Strict Offline Mode is active."))
+        }
+        val key = cryptoStore.getOrCreateE2eeSyncKeyBase64()
+        val enc = E2eeSyncCodec.encrypt(buildCurrentBackupPayload(), key).getOrElse { return Result.failure(it) }
+        return driveClient.uploadNamedBytes(accessToken, "Kala_Sync_E2EE.enc", "application/octet-stream", enc)
+            .map { "E2EE snapshot synced to Drive (zero plaintext)" }
+    }
+
+    suspend fun pullAndMergeE2eeSyncFromDrive(accessToken: String): Result<String> {
+        if (preferences.settingsFlow.first().strictOfflineMode) {
+            return Result.failure(IllegalStateException("Strict Offline Mode is active."))
+        }
+        val dl = driveClient.downloadNamedBytes(accessToken, "Kala_Sync_E2EE.enc")
+        return dl.fold(
+            onSuccess = { mergeE2eeBytes(it) },
+            onFailure = { Result.failure(it) }
+        )
+    }
+
+    suspend fun uploadLatestSnapshotToDrive(accessToken: String): Result<String> {
+        if (preferences.settingsFlow.first().strictOfflineMode) {
+            return Result.failure(IllegalStateException("Strict Offline Mode is active."))
+        }
+        val bytes = snapshotManager.readLatestEncryptedBytes()
+            ?: run {
+                snapshotManager.captureSnapshot(buildCurrentBackupPayload(), "Safety snapshot for Drive")
+                snapshotManager.readLatestEncryptedBytes()
+            } ?: return Result.failure(IllegalStateException("No encrypted snapshot available."))
+        return driveClient.uploadNamedBytes(accessToken, "Kala_Safety_Snapshot.enc", "application/octet-stream", bytes)
+            .map { "Encrypted safety snapshot uploaded to Drive" }
+    }
+
+    private suspend fun mergeE2eeBytes(bytes: ByteArray): Result<String> {
+        val key = cryptoStore.getOrCreateE2eeSyncKeyBase64()
+        val remote = E2eeSyncCodec.decrypt(bytes, key).getOrElse { return Result.failure(it) }
+        val local = buildCurrentBackupPayload()
+        snapshotManager.captureSnapshot(local, "Before E2EE merge")
+        val merged = E2eeSyncCodec.mergePayloads(local, remote)
+        backupRestoreDao.replaceAll(
+            cycleDao = cycleDao,
+            dailyLogDao = dailyLogDao,
+            profileDao = profileDao,
+            cycles = merged.cycles.map { CycleEntity.fromDomain(it) },
+            logs = merged.dailyLogs.map { DailyLogEntity.fromDomain(it) },
+            profile = ContextProfileEntity.fromDomain(merged.profile),
+            flowChangeDao = flowChangeDao,
+            remedyLogDao = remedyLogDao,
+            flowChanges = merged.flowChanges.map { FlowChangeEntity.fromDomain(it) },
+            remedyLogs = merged.remedyLogs.map { RemedyLogEntity.fromDomain(it) }
+        )
+        onDataMutated()
+        return Result.success("Merged ${merged.cycles.size} cycles & ${merged.dailyLogs.size} logs via E2EE")
+    }
+
+    suspend fun checkForAppUpdate(force: Boolean = false): Result<AppUpdateInfo?> {
+        val s = preferences.settingsFlow.first()
+        if (!force && (s.strictOfflineMode || System.currentTimeMillis() - s.lastUpdateCheckMs < 24L * 3600_000L)) {
+            return Result.success(null)
+        }
+        val res = updateChecker.checkLatestRelease(s.strictOfflineMode)
+        if (res.isSuccess) preferences.setLastUpdateCheckMs(System.currentTimeMillis())
+        return res
+    }
+
+    suspend fun downloadAndInstallUpdate(update: AppUpdateInfo, onProgress: (Float) -> Unit): Result<String> {
+        val s = preferences.settingsFlow.first()
+        return updateChecker.downloadAndPrepareInstall(update, s.strictOfflineMode, onProgress).map { uri ->
+            updateChecker.launchInstaller(uri)
+            "Installer opened for v${update.latestVersion}"
         }
     }
 
     suspend fun requestDriveAuth(): DriveAuthState = driveClient.requestDriveToken()
 
     suspend fun backupNowToDrive(accessToken: String): Result<String> {
+        if (preferences.settingsFlow.first().strictOfflineMode) {
+            return Result.failure(IllegalStateException("Strict Offline Mode blocks Drive sync."))
+        }
         val md = compileCurrentBackupMarkdown()
         return driveClient.uploadMarkdownJournal(accessToken, md).onSuccess {
             preferences.updateDriveConfig(true, "Linked Google Account", preferences.settingsFlow.first().driveWifiOnly)
@@ -773,6 +1051,9 @@ class KalaRepository @Inject constructor(
     }
 
     suspend fun restoreFromDrive(accessToken: String): Result<String> {
+        if (preferences.settingsFlow.first().strictOfflineMode) {
+            return Result.failure(IllegalStateException("Strict Offline Mode blocks Drive restore."))
+        }
         val dl = driveClient.downloadMarkdownJournal(accessToken)
         return dl.fold(
             onSuccess = { md -> restoreFromMarkdown(md) },

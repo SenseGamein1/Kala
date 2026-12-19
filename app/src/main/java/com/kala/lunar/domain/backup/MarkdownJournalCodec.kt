@@ -92,6 +92,26 @@ object MarkdownJournalCodec {
                     appendLine("| $dStr | ${log.flow.label} | $clotStr | ${log.crampIntensity}/10 | ${log.energyLevel}/5 | ${log.stressLevel}/5 | $moodStr | $noteClean |")
                 }
             }
+            if (payload.flowChanges.isNotEmpty()) {
+                appendLine()
+                appendLine("## 4. Pad / Cup Soak-Rate Logs")
+                appendLine("| Date | Product | Fullness | Notes |")
+                appendLine("| --- | --- | --- | --- |")
+                payload.flowChanges.sortedByDescending { it.timestampMs }.take(40).forEach { fc ->
+                    val dStr = LocalDate.ofEpochDay(fc.epochDay).format(dateFmt)
+                    appendLine("| $dStr | ${fc.productType.label} | ${fc.fullness.label} | ${fc.notes.replace("|", "/").ifBlank { "—" }} |")
+                }
+            }
+            if (payload.remedyLogs.isNotEmpty()) {
+                appendLine()
+                appendLine("## 5. Relief & Remedy Tracker")
+                appendLine("| Date | Remedy | Relief (1-5) | Notes |")
+                appendLine("| --- | --- | --- | --- |")
+                payload.remedyLogs.sortedByDescending { it.timestampMs }.take(40).forEach { rm ->
+                    val dStr = LocalDate.ofEpochDay(rm.epochDay).format(dateFmt)
+                    appendLine("| $dStr | ${rm.remedyType.label} | ${rm.effectiveness}/5 | ${rm.notes.replace("|", "/").ifBlank { "—" }} |")
+                }
+            }
             appendLine()
             appendLine("---")
             appendLine("<!-- Machine-readable lossless restore block below. Do not edit inside markers. -->")

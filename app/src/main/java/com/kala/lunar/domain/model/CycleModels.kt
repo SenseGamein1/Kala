@@ -176,3 +176,116 @@ data class ShareSummaryAnalysis(
     val sourceLabel: String = "Local Clinical Analyzer",
     val isAiGenerated: Boolean = false
 )
+
+@Serializable
+enum class HygieneProductType(val label: String) {
+    PAD("Pad"),
+    CUP("Menstrual Cup"),
+    TAMPON("Tampon"),
+    PERIOD_WEAR("Period Wear")
+}
+
+@Serializable
+enum class ProductFullness(val label: String, val heavyFlag: Boolean) {
+    LIGHT("Light", false),
+    MODERATE("Moderate", false),
+    HEAVY("Heavy", true),
+    SOAKED("Soaked", true)
+}
+
+@Immutable
+@Serializable
+data class FlowChangeRecord(
+    val id: Long = 0L,
+    val epochDay: Long,
+    val timestampMs: Long,
+    val productType: HygieneProductType = HygieneProductType.PAD,
+    val fullness: ProductFullness = ProductFullness.MODERATE,
+    val notes: String = ""
+)
+
+@Serializable
+enum class RemedyType(val label: String, val category: String, val hasAspirinCaution: Boolean = false) {
+    HEATING_PAD("Heating Pad", "Warmth"),
+    ORS_ELECTROLYTES("ORS / Electrolytes", "Hydration"),
+    GINGER_FENNEL_TEA("Ginger / Fennel Tea", "Warmth"),
+    IRON_VIT_D("Iron / Vitamin D", "Supplement"),
+    LIGHT_STRETCHING("Light Stretching", "Movement"),
+    WARM_BATH("Warm Bath / Shower", "Warmth"),
+    REST_SLEEP("Rest & Nap", "Recovery"),
+    PAINKILLER("Painkiller (NSAID / Relief)", "Medication", hasAspirinCaution = true)
+}
+
+@Immutable
+@Serializable
+data class RemedyLogRecord(
+    val id: Long = 0L,
+    val epochDay: Long,
+    val timestampMs: Long,
+    val remedyType: RemedyType = RemedyType.HEATING_PAD,
+    val effectiveness: Int = 4, // 1..5
+    val notes: String = ""
+)
+
+@Immutable
+data class SoakRateSummary(
+    val lastChangeMs: Long? = null,
+    val latestIntervalMinutes: Long? = null,
+    val rapidIntervalsCount: Int = 0, // consecutive <120m heavy/soaked intervals
+    val isAlertActive: Boolean = false,
+    val summaryText: String = "Tap Changed Pad / Cup during flow days to track exact soak intervals."
+)
+
+@Immutable
+data class PersonalPatternInsight(
+    val id: String,
+    val title: String,
+    val detail: String,
+    val badge: String,
+    val tone: String // "info", "warm", "watch"
+)
+
+@Immutable
+data class CycleSideBySideComparison(
+    val currentLabel: String,
+    val previousLabel: String,
+    val currentDayOrLen: String,
+    val previousLen: String,
+    val currentBleedDays: String,
+    val previousBleedDays: String,
+    val currentAvgStress: String,
+    val previousAvgStress: String,
+    val currentAvgEnergy: String,
+    val previousAvgEnergy: String,
+    val currentMaxCramp: String,
+    val previousMaxCramp: String,
+    val currentClots: String,
+    val previousClots: String,
+    val currentTopRelief: String,
+    val previousTopRelief: String
+)
+
+@Immutable
+data class RemedyEffectivenessStat(
+    val remedyType: RemedyType,
+    val uses: Int,
+    val avgRating: Float
+)
+
+@Immutable
+data class SafetySnapshotMeta(
+    val fileName: String,
+    val createdAtMs: Long,
+    val reason: String,
+    val cyclesCount: Int,
+    val logsCount: Int,
+    val sizeBytes: Long
+)
+
+@Immutable
+data class AppUpdateInfo(
+    val latestVersion: String,
+    val releaseNotes: String,
+    val apkDownloadUrl: String,
+    val htmlUrl: String
+)

@@ -1,5 +1,8 @@
 package com.kala.lunar.ui.insights
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -60,9 +63,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
+import com.kala.lunar.domain.cycle.HormoneCurveEngine
+import com.kala.lunar.domain.model.CycleSideBySideComparison
 import com.kala.lunar.domain.model.DailyLogRecord
 import com.kala.lunar.domain.model.HormonePoint
+import com.kala.lunar.domain.model.PersonalPatternInsight
 import com.kala.lunar.ui.theme.KalaColors
+import com.kala.lunar.ui.theme.KalaDisplayFont
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -112,9 +119,22 @@ fun InsightsScreen(
             HormoneChartCard(
                 curve = curve,
                 currentDay = currentDay,
+                activeStartEpochDay = activeStart,
                 activeLogsByCycleDay = activeLogsByCycleDay,
                 cardBrush = cardBrush
             )
+        }
+
+        // Personal Rhythm Insights ("Your Unique Patterns")
+        item(key = "unique_patterns") {
+            UniquePatternsCard(patterns = dashboard.personalPatterns, cardBrush = cardBrush)
+        }
+
+        // Side-by-Side "This Cycle vs. Last Cycle" Comparison
+        dashboard.cycleComparison?.let { comp ->
+            item(key = "cycle_comparison") {
+                CycleComparisonCard(comp = comp, cardBrush = cardBrush)
+            }
         }
 
         // Cycle Variability & Stress Correlation Bar Chart
@@ -400,16 +420,20 @@ fun InsightsScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun HormoneChartCard(
     curve: List<HormonePoint>,
     currentDay: Int,
+    activeStartEpochDay: Long,
     activeLogsByCycleDay: Map<Int, DailyLogRecord>,
     cardBrush: Brush
 ) {
     var selectedDay by remember(currentDay) { mutableIntStateOf(currentDay) }
     val haptic = LocalHapticFeedback.current
     val selectedPoint = curve.getOrNull(selectedDay - 1) ?: curve.firstOrNull()
+    val dateFmt = remember { DateTimeFormatter.ofPattern("MMM d") }
+    val selectedDateStr = LocalDate.ofEpochDay(activeStartEpochDay + selectedDay - 1).format(dateFmt)
 
     Column(
         modifier = Modifier
@@ -419,15 +443,27 @@ private fun HormoneChartCard(
             .border(0.8.dp, KalaColors.IndigoBorder.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
             .padding(16.dp)
     ) {
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            LegendPill("Estrogen", KalaColors.PhaseOvulatory)
-            LegendPill("Progesterone", KalaColors.PhaseLuteal)
-            LegendPill("LH Surge", KalaColors.PhaseFollicular)
+            LegendPill("Estrogen • Energy", KalaColors.PhaseOvulatory)
+            LegendPill("Progesterone • Calm", KalaColors.PhaseLuteal)
+            LegendPill("LH • Ovulation Peak", KalaColors.PhaseFollicular)
         }
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(KalaColors.StarlightIvory))
+                Text("Logged energy", fontSize = 10.sp, color = KalaColors.LavenderDim)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(KalaColors.PhaseMenstrual))
+                Text("Cramp spike", fontSize = 10.sp, color = KalaColors.LavenderDim)
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
 
         if (curve.isNotEmpty()) {
             HormoneSplineCanvas(
@@ -446,7 +482,8 @@ private fun HormoneChartCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 listOf(1, curve.size / 3, (curve.size * 2) / 3, curve.size).forEach { d ->
-                    Text("D$d", fontSize = 10.sp, color = KalaColors.LavenderDim)
+                    val dLabel = LocalDate.ofEpochDay(activeStartEpochDay + d - 1).format(dateFmt)
+                    Text("D$d • $dLabel", fontSize = 9.5.sp, color = KalaColors.LavenderDim)
                 }
             }
         }
@@ -464,16 +501,18 @@ private fun HormoneChartCard(
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Cycle Day ${pt.cycleDay}" + if (pt.cycleDay == currentDay) " (Today)" else "",
+                        text = "Day ${pt.cycleDay} • $selectedDateStr" + if (pt.cycleDay == currentDay) " (Today)" else "",
                         style = MaterialTheme.typography.titleMedium,
                         color = KalaColors.RoseGold
                     )
                     Text(
-                        text = "E ${(pt.estrogenNormalized * 100).roundToInt()}% • P ${(pt.progesteroneNormalized * 100).roundToInt()}%",
-                        style = MaterialTheme.typography.bodySmall
+                        text = "E ${(pt.estrogenNormalized * 100).roundToInt()}% • P ${(pt.progesteroneNormalized * 100).roundToInt()}% • LH ${(pt.lhNormalized * 100).roundToInt()}%",
+                        fontSize = 11.sp,
+                        color = KalaColors.LavenderMuted
                     )
                 }
                 Spacer(modifier = Modifier.height(4.dp))
@@ -488,6 +527,122 @@ private fun HormoneChartCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = KalaColors.LavenderMuted
                 )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = HormoneCurveEngine.SCIENCE_ATTRIBUTION,
+            fontSize = 9.5.sp,
+            color = KalaColors.LavenderDim
+        )
+    }
+}
+
+@Composable
+private fun UniquePatternsCard(
+    patterns: List<PersonalPatternInsight>,
+    cardBrush: Brush
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(cardBrush)
+            .border(0.8.dp, KalaColors.IndigoBorder.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "Your Unique Patterns",
+            fontFamily = KalaDisplayFont,
+            fontSize = 19.sp,
+            color = KalaColors.StarlightIvory
+        )
+        patterns.forEach { pat ->
+            val accent = when (pat.tone) {
+                "watch" -> KalaColors.PhaseMenstrual
+                "warm" -> KalaColors.PhaseFollicular
+                else -> KalaColors.PhaseOvulatory
+            }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(accent.copy(alpha = if (KalaColors.isDark) 0.13f else 0.10f))
+                    .border(0.7.dp, accent.copy(alpha = 0.40f), RoundedCornerShape(14.dp))
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(pat.title, style = MaterialTheme.typography.labelMedium, color = KalaColors.StarlightIvory, modifier = Modifier.weight(1f))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        pat.badge,
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = accent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = 0.18f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                    )
+                }
+                Text(pat.detail, style = MaterialTheme.typography.bodySmall, color = KalaColors.LavenderMuted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CycleComparisonCard(
+    comp: CycleSideBySideComparison,
+    cardBrush: Brush
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(cardBrush)
+            .border(0.8.dp, KalaColors.IndigoBorder.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Text(
+            text = "This Cycle vs. Last Cycle",
+            fontFamily = KalaDisplayFont,
+            fontSize = 19.sp,
+            color = KalaColors.StarlightIvory
+        )
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Metric", fontSize = 10.5.sp, color = KalaColors.LavenderDim, modifier = Modifier.weight(1.1f))
+            Text(comp.currentLabel, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.RoseGold, modifier = Modifier.weight(1f))
+            Text(comp.previousLabel, fontSize = 10.5.sp, color = KalaColors.LavenderMuted, modifier = Modifier.weight(1f))
+        }
+        listOf(
+            Triple("Day / Length", comp.currentDayOrLen, comp.previousLen),
+            Triple("Bleed Days", comp.currentBleedDays, comp.previousBleedDays),
+            Triple("Avg Stress", comp.currentAvgStress, comp.previousAvgStress),
+            Triple("Avg Energy", comp.currentAvgEnergy, comp.previousAvgEnergy),
+            Triple("Max Cramps", comp.currentMaxCramp, comp.previousMaxCramp),
+            Triple("Clots", comp.currentClots, comp.previousClots),
+            Triple("Top Relief", comp.currentTopRelief, comp.previousTopRelief)
+        ).forEach { (label, curr, prev) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KalaColors.ChipSurface)
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(label, fontSize = 11.5.sp, color = KalaColors.LavenderMuted, modifier = Modifier.weight(1.1f))
+                Text(curr, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.StarlightIvory, modifier = Modifier.weight(1f))
+                Text(prev, fontSize = 11.5.sp, color = KalaColors.LavenderDim, modifier = Modifier.weight(1f))
             }
         }
     }
@@ -602,13 +757,18 @@ private fun HormoneSplineCanvas(
                 }
         )
 
-        // Lightweight scrub cursor overlay (draws ONLY 1 line + 2 circles while dragging!)
+        // Smooth spring-interpolated scrub cursor overlay (draws ONLY 1 line + 3 circles)
+        val smoothDayIdx by animateFloatAsState(
+            targetValue = (selectedDay - 1).toFloat(),
+            animationSpec = spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMedium),
+            label = "insights_cursor"
+        )
         Canvas(modifier = Modifier.fillMaxSize()) {
             val padTop = 12.dp.toPx()
             val padBot = 16.dp.toPx()
             val chartH = size.height - padTop - padBot
             val stepX = size.width / (totalDays - 1).toFloat()
-            val cursorX = (selectedDay - 1) * stepX
+            val cursorX = smoothDayIdx * stepX
             drawLine(
                 color = KalaColors.RoseGold.copy(alpha = 0.85f),
                 start = Offset(cursorX, 0f),
@@ -618,8 +778,10 @@ private fun HormoneSplineCanvas(
             )
             curve.getOrNull(selectedDay - 1)?.let { pt ->
                 val estY = padTop + chartH * (1f - pt.estrogenNormalized)
-                drawCircle(color = KalaColors.RoseGold.copy(alpha = 0.35f), radius = 9.dp.toPx(), center = Offset(cursorX, estY))
-                drawCircle(color = KalaColors.StarlightIvory, radius = 4.2.dp.toPx(), center = Offset(cursorX, estY))
+                val progY = padTop + chartH * (1f - pt.progesteroneNormalized)
+                drawCircle(color = KalaColors.RoseGold.copy(alpha = 0.34f), radius = 9.dp.toPx(), center = Offset(cursorX, estY))
+                drawCircle(color = KalaColors.StarlightIvory, radius = 4.0.dp.toPx(), center = Offset(cursorX, estY))
+                drawCircle(color = KalaColors.PhaseLuteal, radius = 3.2.dp.toPx(), center = Offset(cursorX, progY))
             }
         }
     }

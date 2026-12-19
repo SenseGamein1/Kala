@@ -133,6 +133,72 @@ class GoogleDriveBackupClient @Inject constructor(
         }
     }
 
+    suspend fun uploadNamedBytes(
+        accessToken: String,
+        fileName: String,
+        mimeType: String,
+        bytes: ByteArray
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val folderId = findOrCreateFolder(accessToken)
+            val existingFileId = findFileInFolder(accessToken, folderId, fileName)
+            if (existingFileId != null) {
+                val url = "https://www.googleapis.com/upload/drive/v3/files/$existingFileId?uploadType=media"
+                val req = Request.Builder()
+                    .url(url)
+                    .header("Authorization", "Bearer $accessToken")
+                    .patch(bytes.toRequestBody(mimeType.toMediaType()))
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) error("Drive update failed (${resp.code})")
+                }
+                existingFileId
+            } else {
+                val metadata = buildJsonObject {
+                    put("name", fileName)
+                    put("mimeType", mimeType)
+                    putJsonArray("parents") { add(kotlinx.serialization.json.JsonPrimitive(folderId)) }
+                }.toString()
+                val multipart = MultipartBody.Builder()
+                    .setType("multipart/related".toMediaType())
+                    .addPart(metadata.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                    .addPart(bytes.toRequestBody(mimeType.toMediaType()))
+                    .build()
+                val req = Request.Builder()
+                    .url("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart")
+                    .header("Authorization", "Bearer $accessToken")
+                    .post(multipart)
+                    .build()
+                client.newCall(req).execute().use { resp ->
+                    val body = resp.body?.string().orEmpty()
+                    if (!resp.isSuccessful) error("Drive upload failed (${resp.code}): $body")
+                    json.parseToJsonElement(body).jsonObject["id"]?.jsonPrimitive?.content ?: "uploaded"
+                }
+            }
+        }
+    }
+
+    suspend fun downloadNamedBytes(
+        accessToken: String,
+        fileName: String
+    ): Result<ByteArray> = withContext(Dispatchers.IO) {
+        runCatching {
+            val folderId = findFolder(accessToken)
+                ?: error("Folder '$FOLDER_NAME' not found in Drive.")
+            val fileId = findFileInFolder(accessToken, folderId, fileName)
+                ?: error("File '$fileName' not found in Drive.")
+            val req = Request.Builder()
+                .url("https://www.googleapis.com/drive/v3/files/$fileId?alt=media")
+                .header("Authorization", "Bearer $accessToken")
+                .get()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Drive download failed (${resp.code})")
+                resp.body?.bytes() ?: error("Empty Drive file.")
+            }
+        }
+    }
+
     private fun findFolder(token: String): String? {
         val q = "name='$FOLDER_NAME' and mimeType='application/vnd.google-apps.folder' and trashed=false"
         val encoded = URLEncoder.encode(q, "UTF-8")

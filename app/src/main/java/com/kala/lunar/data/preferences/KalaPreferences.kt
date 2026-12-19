@@ -64,6 +64,10 @@ data class KalaSettings(
     val lastBackupEpochMs: Long = 0L,
     val lastBackupStatus: String = "Not synced yet",
     val onboardingCompleted: Boolean = false,
+    val strictOfflineMode: Boolean = false,
+    val piiSanitizerEnabled: Boolean = true,
+    val piiCustomTerms: String = "",
+    val lastUpdateCheckMs: Long = 0L,
     val cachedWisdom: DailyWisdomBundle? = null,
     val cachedShareAnalysis: ShareSummaryAnalysis? = null
 )
@@ -99,6 +103,10 @@ class KalaPreferences @Inject constructor(
         val LAST_BACKUP_MS = longPreferencesKey("last_backup_ms")
         val LAST_BACKUP_STATUS = stringPreferencesKey("last_backup_status")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
+        val STRICT_OFFLINE = booleanPreferencesKey("strict_offline_mode")
+        val PII_SANITIZER = booleanPreferencesKey("pii_sanitizer_enabled")
+        val PII_CUSTOM_TERMS = stringPreferencesKey("pii_custom_terms")
+        val LAST_UPDATE_CHECK_MS = longPreferencesKey("last_update_check_ms")
         val CACHED_WISDOM_JSON = stringPreferencesKey("cached_wisdom_json")
         val CACHED_SHARE_ANALYSIS_JSON = stringPreferencesKey("cached_share_analysis_json")
     }
@@ -147,6 +155,10 @@ class KalaPreferences @Inject constructor(
             lastBackupEpochMs = p[Keys.LAST_BACKUP_MS] ?: 0L,
             lastBackupStatus = p[Keys.LAST_BACKUP_STATUS] ?: "Not synced yet",
             onboardingCompleted = p[Keys.ONBOARDING_COMPLETED] ?: false,
+            strictOfflineMode = p[Keys.STRICT_OFFLINE] ?: false,
+            piiSanitizerEnabled = p[Keys.PII_SANITIZER] ?: true,
+            piiCustomTerms = p[Keys.PII_CUSTOM_TERMS] ?: "",
+            lastUpdateCheckMs = p[Keys.LAST_UPDATE_CHECK_MS] ?: 0L,
             cachedWisdom = wisdom,
             cachedShareAnalysis = shareAnalysis
         )
@@ -247,6 +259,21 @@ class KalaPreferences @Inject constructor(
 
     suspend fun setOnboardingCompleted(completed: Boolean) {
         context.kalaDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
+    suspend fun setStrictOfflineMode(enabled: Boolean) {
+        context.kalaDataStore.edit { it[Keys.STRICT_OFFLINE] = enabled }
+    }
+
+    suspend fun updatePiiSanitizer(enabled: Boolean, customTerms: String) {
+        context.kalaDataStore.edit { p ->
+            p[Keys.PII_SANITIZER] = enabled
+            p[Keys.PII_CUSTOM_TERMS] = customTerms
+        }
+    }
+
+    suspend fun setLastUpdateCheckMs(ts: Long) {
+        context.kalaDataStore.edit { it[Keys.LAST_UPDATE_CHECK_MS] = ts }
     }
 
     suspend fun saveCachedWisdom(bundle: DailyWisdomBundle) {

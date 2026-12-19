@@ -36,13 +36,18 @@ import androidx.compose.material.icons.rounded.CalendarToday
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.NotificationsNone
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.PersonOutline
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -81,6 +86,9 @@ import androidx.compose.ui.unit.sp
 import com.kala.lunar.data.preferences.AppIconStyle
 import com.kala.lunar.data.preferences.AppThemeMode
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
+import com.kala.lunar.data.update.AppUpdateChecker
+import com.kala.lunar.BuildConfig
+import com.kala.lunar.domain.model.SafetySnapshotMeta
 import com.kala.lunar.domain.ai.ContextProfileAnalyzer
 import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
 import com.kala.lunar.domain.cycle.AdaptiveCyclePredictor
@@ -123,9 +131,22 @@ fun SettingsScreen(
     onRestoreDriveNow: () -> Unit,
     onToggleDriveWifiOnly: (Boolean) -> Unit,
     onExportSaf: () -> Unit,
-    onImportSaf: () -> Unit
+    onImportSaf: () -> Unit,
+    onImportExternalHistory: () -> Unit,
+    safetySnapshots: List<SafetySnapshotMeta>,
+    onCaptureSnapshot: () -> Unit,
+    onRestoreSnapshot: (String) -> Unit,
+    onUploadSnapshotDrive: () -> Unit,
+    onToggleStrictOffline: (Boolean) -> Unit,
+    onUpdatePiiSanitizer: (Boolean, String) -> Unit,
+    onInspectPayload: (String) -> Unit,
+    onOpenE2eeSync: () -> Unit,
+    isCheckingUpdate: Boolean,
+    onCheckUpdates: () -> Unit
 ) {
+    val context = LocalContext.current
     val settings = dashboard.settings
+    var customTerms by remember(settings.piiCustomTerms) { mutableStateOf(settings.piiCustomTerms) }
     var customNotifText by remember(settings.customNotificationText) { mutableStateOf(settings.customNotificationText) }
     var notifMode by remember(settings.ultraDiscreetNotifications, settings.customNotificationText) {
         mutableStateOf(
@@ -315,6 +336,135 @@ fun SettingsScreen(
                         Text("Import .md", color = KalaColors.LavenderMuted)
                     }
                 }
+
+                HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.6.dp)
+
+                OutlinedButton(
+                    onClick = onImportExternalHistory,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.History, contentDescription = null, modifier = Modifier.size(16.dp), tint = KalaColors.PhaseOvulatory)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Import History (CSV / JSON — Flo, Clue & Universal)", color = KalaColors.PhaseOvulatory, fontSize = 11.5.sp)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenE2eeSync,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp), tint = KalaColors.RoseGold)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("E2EE Two-Device Sync (QR & Drive)", color = KalaColors.RoseGold, fontSize = 12.sp)
+                }
+            }
+        }
+
+        // Rolling Local Safety Snapshots (Last 3) + Optional Drive Upload
+        item(key = "safety_snapshots") {
+            val snapFmt = remember { DateTimeFormatter.ofPattern("dd MMM, HH:mm") }
+            KalaMenuCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Safety Snapshots (Last 3)", style = MaterialTheme.typography.titleMedium)
+                        Text("Encrypted AES-256-GCM snapshots saved before every import/restore.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    OutlinedButton(onClick = onCaptureSnapshot, shape = RoundedCornerShape(12.dp), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)) {
+                        Text("Save Now", fontSize = 11.sp, color = KalaColors.RoseGold)
+                    }
+                }
+                if (safetySnapshots.isEmpty()) {
+                    Text("No snapshots captured yet. Tap Save Now or run an import.", style = MaterialTheme.typography.bodySmall)
+                } else {
+                    safetySnapshots.forEach { snap ->
+                        val ts = Instant.ofEpochMilli(snap.createdAtMs).atZone(ZoneId.systemDefault()).format(snapFmt)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(KalaColors.ChipSurface)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(snap.reason, style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+                                Text("$ts • ${snap.cyclesCount} cycles • ${snap.logsCount} logs", fontSize = 10.5.sp, color = KalaColors.LavenderDim)
+                            }
+                            Text(
+                                "Restore",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = KalaColors.PhaseOvulatory,
+                                modifier = Modifier.clickable { onRestoreSnapshot(snap.fileName) }.padding(4.dp)
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onUploadSnapshotDrive,
+                    enabled = !settings.strictOfflineMode,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Sync Latest Encrypted Snapshot to Drive", fontSize = 11.5.sp, color = KalaColors.LavenderMuted)
+                }
+            }
+        }
+
+        // On-Device AI PII Sanitizer & Master Air-Gap Switch
+        item(key = "ai_privacy_airgap") {
+            KalaMenuCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Rounded.Security, contentDescription = null, tint = KalaColors.PhaseOvulatory)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("AI Privacy, Sanitizer & Air-Gap", style = MaterialTheme.typography.titleMedium)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Strict Offline / Air-Gap Mode", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+                        Text("Blocks all outbound HTTP calls. Leave off only when using cloud AI, Drive, or updates.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = settings.strictOfflineMode, onCheckedChange = onToggleStrictOffline)
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("On-Device PII Sanitizer", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+                        Text("Strips names, emails, phones & PIN codes while keeping personalization intact.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(
+                        checked = settings.piiSanitizerEnabled,
+                        onCheckedChange = { onUpdatePiiSanitizer(it, customTerms) }
+                    )
+                }
+                KalaTextField(
+                    value = customTerms,
+                    onValueChange = {
+                        customTerms = it
+                        onUpdatePiiSanitizer(settings.piiSanitizerEnabled, it)
+                    },
+                    label = "Custom words/names to strip (comma-separated)",
+                    placeholder = "e.g., Alex, Hostel B"
+                )
+                OutlinedButton(
+                    onClick = { onInspectPayload("") },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Inspect Outbound AI Payload", color = KalaColors.PhaseOvulatory, fontSize = 12.sp)
+                }
             }
         }
 
@@ -425,6 +575,89 @@ fun SettingsScreen(
                         Text(if (pinInput.isEmpty() && settings.pinHash.isNotBlank()) "Clear" else "Save", color = KalaColors.OnAccent)
                     }
                 }
+                Text(
+                    "Database encrypted at rest with SQLCipher AES-256 (AndroidKeyStore) • OS cloud backup disabled.",
+                    fontSize = 10.5.sp,
+                    color = KalaColors.PhaseOvulatory
+                )
+            }
+        }
+
+        // Updates, Help & Feedback, and Creator Credits
+        item(key = "updates_and_credits") {
+            KalaMenuCard {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Rounded.SystemUpdate, contentDescription = null, tint = KalaColors.RoseGold)
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column {
+                            Text("Updates & Help", style = MaterialTheme.typography.titleMedium)
+                            Text("Kalā v${BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCheckUpdates,
+                        enabled = !isCheckingUpdate,
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp)
+                    ) {
+                        if (isCheckingUpdate) {
+                            CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = KalaColors.RoseGold)
+                        } else {
+                            Text("Check Updates", fontSize = 11.sp, color = KalaColors.RoseGold)
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = KalaColors.IndigoBorder.copy(alpha = 0.5f), thickness = 0.6.dp)
+
+                Text("Created by ${AppUpdateChecker.CREATOR_NAME}", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory, fontWeight = FontWeight.SemiBold)
+                Text("Open-source privacy-first lunar wellness & care companion.", style = MaterialTheme.typography.bodySmall)
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                val mail = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${AppUpdateChecker.SUPPORT_EMAIL}")).apply {
+                                    putExtra(Intent.EXTRA_SUBJECT, "Kalā Feedback (v${BuildConfig.VERSION_NAME})")
+                                }
+                                context.startActivity(mail)
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(Icons.Rounded.Email, contentDescription = null, modifier = Modifier.size(15.dp), tint = KalaColors.RoseGold)
+                        Spacer(Modifier.width(5.dp))
+                        Text("Feedback", fontSize = 11.5.sp, color = KalaColors.RoseGold, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(AppUpdateChecker.REPO_URL)))
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("GitHub Repo", fontSize = 11.5.sp, color = KalaColors.LavenderMuted)
+                    }
+                }
+                Text(
+                    AppUpdateChecker.SUPPORT_EMAIL,
+                    fontSize = 11.sp,
+                    color = KalaColors.LavenderDim,
+                    modifier = Modifier.clickable {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.setPrimaryClip(ClipData.newPlainText("Support Email", AppUpdateChecker.SUPPORT_EMAIL))
+                        android.widget.Toast.makeText(context, "Copied ${AppUpdateChecker.SUPPORT_EMAIL}", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                )
             }
         }
     }
