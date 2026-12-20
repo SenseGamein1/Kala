@@ -81,6 +81,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kala.lunar.data.preferences.AppIconStyle
@@ -192,9 +193,12 @@ fun SettingsScreen(
                         Text("Her Rhythm & World Profile", style = MaterialTheme.typography.titleMedium)
                         Text(
                             "${dashboard.profile.mode.label} • Age ${dashboard.profile.exactAge} • ${dashboard.profile.weightKg.toInt()} kg • ${dashboard.profile.cityName}",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text("Edit", style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
                 }
 
@@ -213,9 +217,12 @@ fun SettingsScreen(
                         Text(
                             if (settings.cloudAiEnabled) "${settings.aiProvider.displayName} • ${settings.aiModelId}"
                             else "100% Offline Local Engine (tap to connect API key)",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Spacer(modifier = Modifier.width(12.dp))
                     Text("Setup", style = MaterialTheme.typography.labelMedium, color = KalaColors.PhaseOvulatory)
                 }
 
@@ -1223,13 +1230,18 @@ fun WelcomeGuideAndContextSheet(
                         KalaTextField(
                             value = activeKey,
                             onValueChange = { v ->
+                                val clean = v.filterNot(Char::isWhitespace)
                                 when (aiProvider) {
-                                    AiProvider.GEMINI -> geminiKey = v
-                                    AiProvider.OPENAI -> openAiKey = v
-                                    AiProvider.OPENROUTER -> openRouterKey = v
+                                    AiProvider.GEMINI -> geminiKey = clean
+                                    AiProvider.OPENAI -> openAiKey = clean
+                                    AiProvider.OPENROUTER -> openRouterKey = clean
                                 }
                             },
                             label = "${aiProvider.displayName} API Key",
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Password,
+                                autoCorrectEnabled = false
+                            ),
                             visualTransformation = PasswordVisualTransformation()
                         )
 
@@ -1854,14 +1866,19 @@ fun AiSetupWizardSheet(
             KalaTextField(
                 value = activeKey,
                 onValueChange = { v ->
+                    val clean = v.filterNot(Char::isWhitespace)
                     when (provider) {
-                        AiProvider.GEMINI -> geminiKey = v
-                        AiProvider.OPENAI -> openAiKey = v
-                        AiProvider.OPENROUTER -> openRouterKey = v
+                        AiProvider.GEMINI -> geminiKey = clean
+                        AiProvider.OPENAI -> openAiKey = clean
+                        AiProvider.OPENROUTER -> openRouterKey = clean
                     }
-                    if (v.isNotBlank()) enabled = true
+                    if (clean.isNotBlank()) enabled = true
                 },
                 label = "Step 2 — ${provider.displayName} API Key",
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    autoCorrectEnabled = false
+                ),
                 visualTransformation = PasswordVisualTransformation()
             )
 

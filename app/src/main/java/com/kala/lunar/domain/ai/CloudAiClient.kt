@@ -229,7 +229,7 @@ class CloudAiClient @Inject constructor() {
         customBaseUrl: String = ""
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("Enter your API key first."))
-        val key = apiKey.trim()
+        val key = apiKey.filterNot(Char::isWhitespace)
         runCatching {
             val discovered = when (provider) {
                 AiProvider.GEMINI -> fetchGeminiModels(key)
@@ -320,11 +320,12 @@ class CloudAiClient @Inject constructor() {
         customBaseUrl: String = ""
     ): Result<AiConnectionTestResult> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext Result.failure(IllegalArgumentException("API key is empty."))
+        val cleanKey = apiKey.filterNot(Char::isWhitespace)
         val cleanModel = modelId.trim().removePrefix("models/").ifBlank { provider.defaultModel }
         runCatching {
             val (raw, usedModel) = dispatchProviderWithFallback(
                 provider = provider,
-                apiKey = apiKey.trim(),
+                apiKey = cleanKey,
                 modelId = cleanModel,
                 customBaseUrl = customBaseUrl,
                 systemPrompt = "Reply ONLY with JSON: {\"replyText\":\"Connected\"}",

@@ -307,7 +307,20 @@ private fun KalaAppRoot(
 
         Scaffold(
             containerColor = Color.Transparent,
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            snackbarHost = {
+                SnackbarHost(hostState = snackbarHostState) { data ->
+                    androidx.compose.material3.Snackbar(
+                        snackbarData = data,
+                        containerColor = KalaColors.IndigoCard,
+                        contentColor = KalaColors.StarlightIvory,
+                        actionColor = KalaColors.RoseGold,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                            .border(0.8.dp, KalaColors.RoseGold.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                    )
+                }
+            },
             bottomBar = {
                 Box(
                     modifier = Modifier

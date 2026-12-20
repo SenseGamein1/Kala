@@ -574,9 +574,9 @@ fun HomeScreen(
             }
         }
 
-        // 6b. "What Helped Most Last Time" Mini-Card (during flow or approaching Day 1)
+        // 6b. "What Helped Most Last Time" Mini-Card (during flow or late-luteal prep window)
         val topRelief = dashboard.remedyStats.firstOrNull()
-        if (topRelief != null && (timeline.phase == CyclePhase.MENSTRUAL || dashboard.prediction.daysUntilNextPeriod <= 5)) {
+        if (topRelief != null && (timeline.phase == CyclePhase.MENSTRUAL || dashboard.prediction.daysUntilNextPeriod <= 7)) {
             item(key = "what_helped_last_time") {
                 Row(
                     modifier = Modifier

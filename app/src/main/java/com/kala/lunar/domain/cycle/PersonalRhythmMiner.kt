@@ -122,10 +122,11 @@ object PersonalRhythmMiner {
         // 4. Top-rated relief insight
         val stats = computeRemedyStats(remedies)
         stats.firstOrNull()?.let { top ->
+            val usesLabel = if (top.uses == 1) "1 logged use" else "${top.uses} logged uses"
             out += PersonalPatternInsight(
                 id = "top_remedy",
                 title = "Top relief: ${top.remedyType.label} (${String.format("%.1f", top.avgRating)}/5)",
-                detail = "Across ${top.uses} logged use(s), this gave the strongest comfort score—keep it ready before Day 1.",
+                detail = "Across $usesLabel, this gave the strongest comfort score—keep it ready before Day 1.",
                 badge = "Best Relief",
                 tone = "warm"
             )
