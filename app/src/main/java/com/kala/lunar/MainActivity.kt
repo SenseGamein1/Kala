@@ -1,6 +1,10 @@
 package com.kala.lunar
 
 import android.app.Activity
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.width
 import android.content.Intent
 import android.os.Bundle
 import android.view.WindowManager
@@ -373,7 +377,7 @@ private fun KalaAppRoot(
                         .navigationBarsPadding()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
                 ) {
-                    Row(
+                    BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(28.dp))
@@ -383,45 +387,62 @@ private fun KalaAppRoot(
                                 )
                             )
                             .border(0.8.dp, KalaColors.IndigoBorder, RoundedCornerShape(28.dp))
-                            .padding(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceEvenly,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(horizontal = 8.dp, vertical = 8.dp)
                     ) {
-                        KalaTab.entries.forEach { tab ->
-                            val selected = currentTab == tab
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .clip(RoundedCornerShape(20.dp))
-                                    .clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = { currentTab = tab }
-                                    )
-                                    .padding(vertical = 4.dp)
-                            ) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = tab.label,
-                                    tint = if (selected) KalaColors.RoseGold else KalaColors.LavenderDim,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Text(
-                                    text = tab.label,
-                                    fontSize = 10.sp,
-                                    color = if (selected) KalaColors.StarlightIvory else KalaColors.LavenderDim
-                                )
-                                Spacer(modifier = Modifier.height(3.dp))
-                                Box(
+                        val tabCount = KalaTab.entries.size
+                        val slotW = maxWidth / tabCount
+                        val pillOffsetX by animateDpAsState(
+                            targetValue = slotW * currentTab.ordinal + (slotW - 18.dp) / 2f,
+                            animationSpec = androidx.compose.animation.core.spring(
+                                dampingRatio = 0.78f,
+                                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow
+                            ),
+                            label = "nav_glide_indicator"
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            KalaTab.entries.forEach { tab ->
+                                val selected = currentTab == tab
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier
-                                        .size(if (selected) 4.dp else 0.dp)
-                                        .clip(CircleShape)
-                                        .background(KalaColors.RoseGold)
-                                )
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .clickable(
+                                            interactionSource = remember { MutableInteractionSource() },
+                                            indication = null,
+                                            onClick = { currentTab = tab }
+                                        )
+                                        .padding(top = 4.dp, bottom = 9.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = tab.icon,
+                                        contentDescription = tab.label,
+                                        tint = if (selected) KalaColors.RoseGold else KalaColors.LavenderDim,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Text(
+                                        text = tab.label,
+                                        fontSize = 10.sp,
+                                        color = if (selected) KalaColors.StarlightIvory else KalaColors.LavenderDim
+                                    )
+                                }
                             }
                         }
+                        // Smooth gliding rose-gold capsule indicator beneath active tab
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomStart)
+                                .offset(x = pillOffsetX, y = (-2).dp)
+                                .width(18.dp)
+                                .height(3.dp)
+                                .clip(CircleShape)
+                                .background(KalaColors.RoseGold)
+                        )
                     }
                 }
             }

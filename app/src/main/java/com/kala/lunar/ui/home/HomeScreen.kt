@@ -1,5 +1,12 @@
 package com.kala.lunar.ui.home
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Spring
@@ -73,6 +80,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -344,14 +352,29 @@ fun HomeScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f).clickable(onClick = onOpenProfileSheet)) {
-                    Text(
-                        text = dashboard.settings.activeIconStyle.title,
-                        fontFamily = KalaDisplayFont,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 28.sp,
-                        letterSpacing = 0.2.sp,
-                        color = KalaColors.StarlightIvory
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = dashboard.settings.activeIconStyle.title,
+                            fontFamily = KalaDisplayFont,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 28.sp,
+                            letterSpacing = 0.2.sp,
+                            color = KalaColors.StarlightIvory
+                        )
+                        // Liquid-drop mini progress ring emerging smoothly as user scrolls past the Hero Orb
+                        HeaderScrollProgressPill(
+                            cycleDay = displayPrediction.currentCycleDay,
+                            totalDays = displayPrediction.expectedCycleLength.coerceIn(21, 45),
+                            phaseColor = phaseColor,
+                            revealFraction = {
+                                val idx = listState.firstVisibleItemIndex
+                                if (idx >= 3) 1f else ((idx * 340f + listState.firstVisibleItemScrollOffset - 220f) / 360f).coerceIn(0f, 1f)
+                            }
+                        )
+                    }
                     val distShort = if (dashboard.profile.distance == CompanionDistance.LONG_DISTANCE) "Long-Dist" else "Nearby"
                     val modeSub = if (dashboard.profile.mode == AppMode.COMPANION) {
                         "Companion • Age ${dashboard.profile.exactAge} • $distShort"
@@ -433,20 +456,47 @@ fun HomeScreen(
                     }
                     if (cloudAiConfigured && !isTimeTraveling) {
                         val haptics = LocalHapticFeedback.current
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(KalaColors.ChipSurface)
-                                .clickable {
-                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                    onRefreshQuickGlance()
+                        val burstScope = rememberCoroutineScope()
+                        val sparkProgress = remember { Animatable(1f) }
+                        Box(contentAlignment = Alignment.Center) {
+                            Canvas(
+                                modifier = Modifier
+                                    .size(72.dp, 32.dp)
+                                    .graphicsLayer { alpha = if (sparkProgress.value < 1f) 1f - sparkProgress.value else 0f }
+                            ) {
+                                val p = sparkProgress.value
+                                if (p < 1f) {
+                                    val cx = size.width / 2f
+                                    val cy = size.height / 2f
+                                    for (i in 0 until 10) {
+                                        val ang = (i * 36.0) * PI / 180.0
+                                        val dist = 12.dp.toPx() + p * 32.dp.toPx()
+                                        val sx = cx + dist * cos(ang).toFloat()
+                                        val sy = cy + dist * 0.65f * sin(ang).toFloat()
+                                        val col = if (i % 2 == 0) KalaColors.RoseGold else KalaColors.PhaseLuteal
+                                        drawCircle(col, radius = (2.6f * (1f - p * 0.55f)).dp.toPx(), center = Offset(sx, sy))
+                                    }
                                 }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(12.dp))
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("AI Sync", fontSize = 10.5.sp, color = KalaColors.RoseGold)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(KalaColors.ChipSurface)
+                                    .clickable {
+                                        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        burstScope.launch {
+                                            sparkProgress.snapTo(0f)
+                                            sparkProgress.animateTo(1f, tween(620))
+                                        }
+                                        onRefreshQuickGlance()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = KalaColors.RoseGold, modifier = Modifier.size(12.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("AI Sync", fontSize = 10.5.sp, color = KalaColors.RoseGold)
+                            }
                         }
                     }
                 }
@@ -683,6 +733,154 @@ fun HomeScreen(
 }
 
 @Composable
+private fun HeaderScrollProgressPill(
+    cycleDay: Int,
+    totalDays: Int,
+    phaseColor: Color,
+    revealFraction: () -> Float
+) {
+    val sweep = (cycleDay.toFloat() / totalDays.coerceAtLeast(1)).coerceIn(0.05f, 1f) * 360f
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(30.dp)
+            .graphicsLayer {
+                val rf = revealFraction().coerceIn(0f, 1f)
+                alpha = rf
+                scaleX = 0.6f + rf * 0.4f
+                scaleY = 0.6f + rf * 0.4f
+            }
+            .drawWithCache {
+                val strokeW = 2.4.dp.toPx()
+                val pad = strokeW
+                val arcSize = Size(size.width - pad * 2f, size.height - pad * 2f)
+                onDrawBehind {
+                    drawCircle(color = KalaColors.ChipSurface, radius = size.minDimension / 2f)
+                    drawArc(
+                        color = phaseColor.copy(alpha = 0.25f),
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        topLeft = Offset(pad, pad),
+                        size = arcSize,
+                        style = Stroke(strokeW, cap = StrokeCap.Round)
+                    )
+                    drawArc(
+                        color = phaseColor,
+                        startAngle = -90f,
+                        sweepAngle = sweep,
+                        useCenter = false,
+                        topLeft = Offset(pad, pad),
+                        size = arcSize,
+                        style = Stroke(strokeW, cap = StrokeCap.Round)
+                    )
+                }
+            }
+    ) {
+        Text(
+            text = "$cycleDay",
+            fontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = KalaColors.StarlightIvory
+        )
+    }
+}
+
+/**
+ * Lightweight 2-tone ink-and-gold Canvas vignette rendered inside expanded At-a-Glance cards.
+ * Zero bitmap allocations — pure vector paths evoking ceramic warmth, bloom, lantern, or shield.
+ */
+@Composable
+private fun InkGoldVignette(
+    tileId: String,
+    accent: Color,
+    modifier: Modifier = Modifier
+) {
+    val gold = KalaColors.RoseGold
+    Box(
+        modifier = modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(accent.copy(alpha = 0.14f))
+            .drawWithCache {
+                val w = size.width
+                val h = size.height
+                val stroke = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                onDrawBehind {
+                    when (tileId) {
+                        "warmth", "energy" -> {
+                            // Ceramic teacup with soft steam curls
+                            drawRoundRect(
+                                color = accent,
+                                topLeft = Offset(w * 0.26f, h * 0.44f),
+                                size = Size(w * 0.44f, h * 0.30f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+                                style = stroke
+                            )
+                            drawArc(
+                                color = accent,
+                                startAngle = -80f,
+                                sweepAngle = 160f,
+                                useCenter = false,
+                                topLeft = Offset(w * 0.64f, h * 0.48f),
+                                size = Size(w * 0.18f, h * 0.20f),
+                                style = stroke
+                            )
+                            drawLine(gold, Offset(w * 0.38f, h * 0.36f), Offset(w * 0.41f, h * 0.24f), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                            drawLine(gold, Offset(w * 0.54f, h * 0.36f), Offset(w * 0.57f, h * 0.24f), strokeWidth = 1.3.dp.toPx(), cap = StrokeCap.Round)
+                        }
+                        "mood", "call" -> {
+                            // Quiet glowing lantern under tiny crescent
+                            drawArc(
+                                color = gold,
+                                startAngle = 35f,
+                                sweepAngle = 210f,
+                                useCenter = false,
+                                topLeft = Offset(w * 0.34f, h * 0.16f),
+                                size = Size(w * 0.32f, h * 0.24f),
+                                style = stroke
+                            )
+                            drawRoundRect(
+                                color = accent,
+                                topLeft = Offset(w * 0.33f, h * 0.40f),
+                                size = Size(w * 0.34f, h * 0.36f),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(8.dp.toPx()),
+                                style = stroke
+                            )
+                            drawCircle(gold, radius = 2.4.dp.toPx(), center = Offset(w * 0.50f, h * 0.58f))
+                        }
+                        "body", "focus" -> {
+                            // Unfolding minimalist botanical bloom
+                            drawCircle(gold, radius = 2.5.dp.toPx(), center = Offset(w * 0.50f, h * 0.46f))
+                            for (k in 0 until 5) {
+                                val ang = (-90.0 + k * 72.0) * PI / 180.0
+                                val px = w * 0.50f + w * 0.19f * cos(ang).toFloat()
+                                val py = h * 0.46f + h * 0.19f * sin(ang).toFloat()
+                                drawCircle(accent, radius = 4.2.dp.toPx(), center = Offset(px, py), style = Stroke(1.3.dp.toPx()))
+                            }
+                            drawLine(gold, Offset(w * 0.50f, h * 0.62f), Offset(w * 0.50f, h * 0.80f), strokeWidth = 1.4.dp.toPx(), cap = StrokeCap.Round)
+                        }
+                        else -> {
+                            // Protective crescent horizon arc
+                            drawArc(
+                                color = accent,
+                                startAngle = 195f,
+                                sweepAngle = 150f,
+                                useCenter = false,
+                                topLeft = Offset(w * 0.22f, h * 0.28f),
+                                size = Size(w * 0.56f, h * 0.50f),
+                                style = stroke
+                            )
+                            drawCircle(gold, radius = 3.2.dp.toPx(), center = Offset(w * 0.50f, h * 0.50f))
+                            drawLine(accent.copy(alpha = 0.65f), Offset(w * 0.28f, h * 0.72f), Offset(w * 0.72f, h * 0.72f), strokeWidth = 1.2.dp.toPx(), cap = StrokeCap.Round)
+                        }
+                    }
+                }
+            }
+    )
+}
+
+@Composable
 private fun QuickGlanceSymbolTile(
     tile: GlanceTileData,
     selected: Boolean,
@@ -798,7 +996,7 @@ private fun ExpandedGlanceCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    KalaGlanceGlyph(id = shown.id, tint = shown.accent, size = 26.dp)
+                    InkGoldVignette(tileId = shown.id, accent = shown.accent)
                     Column {
                         Text(
                             text = "${shown.label} • ${shown.badge}",

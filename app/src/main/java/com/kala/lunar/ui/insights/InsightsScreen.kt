@@ -10,6 +10,8 @@ import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -497,6 +499,42 @@ private fun HormoneChartCard(
         Spacer(modifier = Modifier.height(10.dp))
 
         if (curve.isNotEmpty()) {
+            // Floating Callout Pin anchored smoothly beside the scrubbed curve date
+            val frac = if (curve.size > 1) (selectedDay - 1).toFloat() / (curve.size - 1).toFloat() else 0.5f
+            val pinCue = selectedPoint?.let { pt ->
+                when {
+                    pt.lhNormalized >= 0.55f -> "LH surge • Peak"
+                    pt.progesteroneNormalized > pt.estrogenNormalized + 0.14f -> "Progesterone • Calm"
+                    pt.estrogenNormalized >= 0.55f -> "Estrogen • Focus"
+                    else -> "Low tide • Cozy"
+                }
+            } ?: "Cycle rhythm"
+            val pinCol = selectedPoint?.let { pt ->
+                when {
+                    pt.lhNormalized >= 0.55f -> KalaColors.PhaseFollicular
+                    pt.progesteroneNormalized > pt.estrogenNormalized + 0.14f -> KalaColors.PhaseLuteal
+                    pt.estrogenNormalized >= 0.55f -> KalaColors.PhaseOvulatory
+                    else -> KalaColors.PhaseMenstrual
+                }
+            } ?: KalaColors.RoseGold
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+                val pillW = 148.dp
+                val rawX = (maxWidth * frac) - (pillW / 2f)
+                val clampedX = rawX.coerceIn(0.dp, (maxWidth - pillW).coerceAtLeast(0.dp))
+                Text(
+                    text = "$selectedDateStr • $pinCue",
+                    fontSize = 9.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = KalaColors.StarlightIvory,
+                    maxLines = 1,
+                    modifier = Modifier
+                        .offset(x = clampedX)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(pinCol.copy(alpha = if (KalaColors.isDark) 0.28f else 0.22f))
+                        .border(0.7.dp, pinCol.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
             HormoneSplineCanvas(
                 curve = curve,
                 selectedDay = selectedDay,
@@ -611,7 +649,24 @@ private fun UniquePatternsCard(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(pat.title, style = MaterialTheme.typography.labelMedium, color = KalaColors.StarlightIvory, modifier = Modifier.weight(1f))
-                    Spacer(Modifier.width(8.dp))
+                    Spacer(Modifier.width(6.dp))
+                    // 6-cycle visual sparkline dots showing pattern consistency at a glance
+                    val filledCount = Regex("""(\d+)""").find(pat.badge)?.groupValues?.getOrNull(1)?.toIntOrNull()?.coerceIn(1, 6) ?: when (pat.tone) {
+                        "watch" -> 4
+                        "warm" -> 5
+                        else -> 3
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+                        repeat(6) { dotIdx ->
+                            Box(
+                                modifier = Modifier
+                                    .size(5.dp)
+                                    .clip(CircleShape)
+                                    .background(if (dotIdx < filledCount) accent else accent.copy(alpha = 0.22f))
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(6.dp))
                     Text(
                         pat.badge,
                         fontSize = 9.5.sp,

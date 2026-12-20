@@ -53,6 +53,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
@@ -382,8 +383,46 @@ private fun SingleCanvasMonthSection(
 
                     onDrawBehind {
                         if (activeFilter == CalendarFilter.ALL || activeFilter == CalendarFilter.BLEED) {
-                            drawPath(predictedRibbon, color = predictedFill)
-                            drawPath(predictedRibbon, color = predictedStrokeCol, style = Stroke(width = 1.dp.toPx(), pathEffect = dashEffect))
+                            // Soft "Confidence Mist" horizontal gradient glowing brightest on midpoint of each predicted run
+                            var idx = 0
+                            while (idx < dayCount) {
+                                if (!month.menstrualPredictedFlags[idx]) {
+                                    idx++
+                                    continue
+                                }
+                                val rowIdx = (idx + month.firstDayOffset) / 7
+                                val runStart = idx
+                                while (idx + 1 < dayCount &&
+                                    month.menstrualPredictedFlags[idx + 1] &&
+                                    ((idx + 1 + month.firstDayOffset) / 7) == rowIdx
+                                ) {
+                                    idx++
+                                }
+                                val runEnd = idx
+                                val cStart = (runStart + month.firstDayOffset) % 7
+                                val cEnd = (runEnd + month.firstDayOffset) % 7
+                                val left = cStart * cellW + 1.dp.toPx()
+                                val right = (cEnd + 1) * cellW - 1.dp.toPx()
+                                val top = rowIdx * cellH + padV
+                                val bot = (rowIdx + 1) * cellH - padV
+                                val mistBrush = Brush.horizontalGradient(
+                                    colors = listOf(
+                                        KalaColors.PhaseMenstrual.copy(alpha = if (KalaColors.isDark) 0.05f else 0.04f),
+                                        KalaColors.PhaseMenstrual.copy(alpha = if (KalaColors.isDark) 0.28f else 0.21f),
+                                        KalaColors.PhaseMenstrual.copy(alpha = if (KalaColors.isDark) 0.05f else 0.04f)
+                                    ),
+                                    startX = left,
+                                    endX = right
+                                )
+                                drawRoundRect(
+                                    brush = mistBrush,
+                                    topLeft = Offset(left, top),
+                                    size = Size(right - left, bot - top),
+                                    cornerRadius = cornerR
+                                )
+                                idx++
+                            }
+                            drawPath(predictedRibbon, color = predictedStrokeCol.copy(alpha = 0.34f), style = Stroke(width = 0.85.dp.toPx(), pathEffect = dashEffect))
                             drawPath(actualRibbon, color = actualFill)
                         }
 
