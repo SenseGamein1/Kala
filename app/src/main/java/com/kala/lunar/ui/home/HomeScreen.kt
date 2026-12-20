@@ -432,11 +432,15 @@ fun HomeScreen(
                         )
                     }
                     if (cloudAiConfigured && !isTimeTraveling) {
+                        val haptics = LocalHapticFeedback.current
                         Row(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(KalaColors.ChipSurface)
-                                .clickable(onClick = onRefreshQuickGlance)
+                                .clickable {
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onRefreshQuickGlance()
+                                }
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -447,6 +451,7 @@ fun HomeScreen(
                     }
                 }
 
+                val hapticsFeeling = LocalHapticFeedback.current
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -455,8 +460,10 @@ fun HomeScreen(
                         QuickGlanceSymbolTile(
                             tile = tile,
                             selected = selectedFeelingId == tile.id,
+                            dimmed = selectedFeelingId != null && selectedFeelingId != tile.id,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                hapticsFeeling.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (selectedFeelingId == tile.id) {
                                     selectedFeelingId = null
                                 } else {
@@ -468,19 +475,22 @@ fun HomeScreen(
                     }
                 }
 
-                // Keep cached tile populated during exit so closing animates just as smoothly as opening!
+                // Keep cached tile populated during exit with matched spring curves so close is as silky as open!
                 val currentFeelingTile = feelingTiles.firstOrNull { it.id == selectedFeelingId }
                 if (currentFeelingTile != null) lastFeelingTile = currentFeelingTile
+                val glanceSpring = remember {
+                    spring<androidx.compose.ui.unit.IntSize>(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
+                }
                 AnimatedVisibility(
                     visible = selectedFeelingId != null,
                     enter = expandVertically(
-                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = glanceSpring,
                         expandFrom = Alignment.Top
                     ) + fadeIn(animationSpec = tween(220)),
                     exit = shrinkVertically(
-                        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = glanceSpring,
                         shrinkTowards = Alignment.Top
-                    ) + fadeOut(animationSpec = tween(180))
+                    ) + fadeOut(animationSpec = tween(200))
                 ) {
                     lastFeelingTile?.let { tile ->
                         ExpandedGlanceCard(
@@ -502,8 +512,10 @@ fun HomeScreen(
                         QuickGlanceSymbolTile(
                             tile = tile,
                             selected = selectedCareId == tile.id,
+                            dimmed = selectedCareId != null && selectedCareId != tile.id,
                             modifier = Modifier.weight(1f),
                             onClick = {
+                                hapticsFeeling.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 if (selectedCareId == tile.id) {
                                     selectedCareId = null
                                 } else {
@@ -520,13 +532,13 @@ fun HomeScreen(
                 AnimatedVisibility(
                     visible = selectedCareId != null,
                     enter = expandVertically(
-                        animationSpec = spring(dampingRatio = 0.84f, stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = glanceSpring,
                         expandFrom = Alignment.Top
                     ) + fadeIn(animationSpec = tween(220)),
                     exit = shrinkVertically(
-                        animationSpec = spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow),
+                        animationSpec = glanceSpring,
                         shrinkTowards = Alignment.Top
-                    ) + fadeOut(animationSpec = tween(180))
+                    ) + fadeOut(animationSpec = tween(200))
                 ) {
                     lastCareTile?.let { tile ->
                         ExpandedGlanceCard(
@@ -674,17 +686,23 @@ fun HomeScreen(
 private fun QuickGlanceSymbolTile(
     tile: GlanceTileData,
     selected: Boolean,
+    dimmed: Boolean = false,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
         label = "glance_pop"
+    )
+    val tileAlpha by animateFloatAsState(
+        targetValue = if (dimmed) 0.55f else 1f,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+        label = "glance_dim"
     )
     val chevronRot by animateFloatAsState(
         targetValue = if (selected) 180f else 0f,
-        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = Spring.StiffnessMedium),
         label = "glance_chev"
     )
     Box(
@@ -692,6 +710,7 @@ private fun QuickGlanceSymbolTile(
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
+                alpha = tileAlpha
             }
             .clip(RoundedCornerShape(18.dp))
             .background(

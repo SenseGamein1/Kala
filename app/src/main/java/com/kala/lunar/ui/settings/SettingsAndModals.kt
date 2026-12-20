@@ -1054,8 +1054,9 @@ fun WelcomeGuideAndContextSheet(
     val heightVal = heightText.toIntOrNull()?.coerceIn(130, 200) ?: 160
     val cycleVal = cycleLenText.toIntOrNull()
     val bleedVal = bleedLenText.toIntOrNull()
+    val weightValid = weightText.isBlank() || (weightVal != null && weightVal in 32f..130f)
     val basicsValid = (ageVal != null && ageVal in 13..60) &&
-        (weightVal != null && weightVal in 32f..130f) &&
+        weightValid &&
         (cycleVal != null && cycleVal in 21..45) &&
         (bleedVal != null && bleedVal in 2..10) &&
         lastPeriodEpochDay != null
@@ -1128,7 +1129,7 @@ fun WelcomeGuideAndContextSheet(
                 },
                 subtitle = when (step) {
                     0 -> "Step 1 of 3 • Connect AI first so context analysis works properly"
-                    1 -> "Step 2 of 3 • Mandatory basics for science-backed calibration"
+                    1 -> "Step 2 of 3 • Age & cycle basics (weight & height optional)"
                     else -> "Step 3 of 3 • Tell Kalā your daily world & stress rhythm"
                 },
                 onDismiss = if (isMandatory) null else onDismiss

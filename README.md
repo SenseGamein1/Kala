@@ -5,7 +5,7 @@
 <h3>A serene, encrypted, offline-first lunar rhythm, cycle & care companion for Android</h3>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-5.0.0-F5BFA9?style=for-the-badge" alt="v5.0.0" />
+  <img src="https://img.shields.io/badge/Version-5.1.0-F5BFA9?style=for-the-badge" alt="v5.1.0" />
   <img src="https://img.shields.io/badge/SQLCipher-AES--256-6ED6A5?style=for-the-badge" alt="SQLCipher AES-256" />
   <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.0" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -17,7 +17,7 @@
 
 <p>
   <a href="https://github.com/SenseGamein1/Kala/releases/latest/download/app-release.apk">
-    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Latest%20APK-v5.0.0-E85D75?style=for-the-badge" alt="Download Latest APK" />
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Latest%20APK-v5.1.0-E85D75?style=for-the-badge" alt="Download Latest APK" />
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/SenseGamein1/Kala/releases/latest">
@@ -28,7 +28,7 @@
 <p>
   <a href="#quick-download--install"><b>Install</b></a> •
   <a href="#visual-showcase">Showcase</a> •
-  <a href="#whats-inside-kala-v40">Features</a> •
+  <a href="#whats-inside-kala-v510">Features</a> •
   <a href="#complete-in-app-setup-guide">Setup Guide</a> •
   <a href="#architecture">Architecture</a> •
   <a href="#credits--help">Credits & Contact</a>
@@ -45,7 +45,7 @@
 ## Quick Download & Install
 
 > **Direct APK Download (100% Free & Offline-Ready):**  
-> **[Download Kalā `v5.0.0` (`app-release.apk`)](https://github.com/SenseGamein1/Kala/releases/latest/download/app-release.apk)**  
+> **[Download Kalā `v5.1.0` (`app-release.apk`)](https://github.com/SenseGamein1/Kala/releases/latest/download/app-release.apk)**  
 > Browse all versions & release notes: [github.com/SenseGamein1/Kala/releases](https://github.com/SenseGamein1/Kala/releases/latest)
 
 ### Step-by-Step Installation (Takes 30 Seconds)
@@ -53,8 +53,8 @@
 2. Open the downloaded **`app-release.apk`** from your notification bar or **Files → Downloads**.
 3. If Android asks *"Allow from this source?"*, toggle **Allow** for your browser/Files app and tap **Install**.
 4. Open **Kalā**:
-   - **Want instant offline use?** Tap **`No API key right now? Use Local Offline Engine →`** on Step 1, enter age, weight, height, typical cycle/bleed length & last Day 1, and tap **`Save & Enter Kalā`**.
-   - **Already upgrading from `v3.x`?** Installing `v4.0.0` over your existing app **automatically converts** your local database into SQLCipher AES-256 encryption with a pre-migration encrypted safety snapshot — zero data loss.
+   - **Want instant offline use?** Tap **`No API key right now? Use Local Offline Engine →`** on Step 1, enter age and typical cycle/bleed length & last Day 1 (weight & height are optional), and tap **`Save & Enter Kalā`**.
+   - **Already upgrading from `v3.x` / `v4.x` / `v5.0.x`?** Installing **`v5.1.0`** over your existing app preserves all encrypted SQLCipher records automatically with zero data loss.
    - **Future updates:** Inside **Vault → Updates & Help**, tap **`Check Updates`** anytime (Kalā also checks GitHub Releases once daily when Strict Offline Mode is off and hands the APK directly to Android's installer).
 
 ---
@@ -94,7 +94,7 @@
 
 ---
 
-## What's Inside Kalā v4.0
+## What's Inside Kalā v5.1.0
 
 ### Privacy, Encryption & Zero-Server Sync
 - **Encrypted Database at Rest (SQLCipher AES-256):** Entire Room v4 database is encrypted using a random 256-bit passphrase wrapped inside `AndroidKeyStore`, plus `android:allowBackup="false"` and explicit cloud-backup exclusion rules.

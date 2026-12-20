@@ -161,8 +161,9 @@ class CloudAiClient @Inject constructor() {
     }
 
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(32, TimeUnit.SECONDS)
+        .connectTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
         .addInterceptor { chain ->
             if (strictOfflineMode) {
                 throw java.io.IOException("Outbound request blocked by Strict Offline / Air-Gap Mode.")
@@ -339,6 +340,15 @@ class CloudAiClient @Inject constructor() {
                 "Connected to ${provider.displayName} • $usedModel"
             }
             AiConnectionTestResult(message = msg, resolvedModelId = usedModel, autoSwitchedFrom = autoSwitched)
+        }.recoverCatching { err ->
+            val friendly = when (err) {
+                is java.net.UnknownHostException -> "No internet or DNS lookup failed (${err.message ?: "UnknownHostException"})"
+                is java.net.SocketTimeoutException -> "Timed out after 35s waiting for ${provider.displayName} (${cleanModel}) — try a faster model or retry"
+                is javax.net.ssl.SSLHandshakeException -> "Secure TLS connection failed (${err.message ?: "SSLHandshakeException"})"
+                is java.net.ConnectException -> "Could not reach ${provider.displayName} server (${err.message ?: "ConnectException"})"
+                else -> err.message?.takeIf { it.isNotBlank() } ?: err::class.simpleName.orEmpty()
+            }
+            throw IllegalStateException(friendly, err)
         }
     }
 

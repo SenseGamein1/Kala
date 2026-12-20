@@ -634,6 +634,15 @@ private fun CycleComparisonCard(
     comp: CycleSideBySideComparison,
     cardBrush: Brush
 ) {
+    // Parse day counts safely for visual Stacked Cycle Ribbons anchored at Day 1
+    fun extractInt(s: String, fallback: Int): Int =
+        Regex("""\d+""").find(s)?.value?.toIntOrNull()?.coerceIn(1, 55) ?: fallback
+    val currDays = extractInt(comp.currentDayOrLen, 28)
+    val prevDays = extractInt(comp.previousLen, 28)
+    val maxSpan = maxOf(currDays, prevDays, 28).toFloat()
+    val currBleed = extractInt(comp.currentBleedDays, 5).coerceAtMost(currDays)
+    val prevBleed = extractInt(comp.previousBleedDays, 5).coerceAtMost(prevDays)
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -641,7 +650,7 @@ private fun CycleComparisonCard(
             .background(cardBrush)
             .border(0.8.dp, KalaColors.IndigoBorder.copy(alpha = 0.7f), RoundedCornerShape(22.dp))
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = "This Cycle vs. Last Cycle",
@@ -649,6 +658,38 @@ private fun CycleComparisonCard(
             fontSize = 19.sp,
             color = KalaColors.StarlightIvory
         )
+
+        // Stacked Cycle Ribbons (anchored at Day 1 for instant visual comparison)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(KalaColors.ChipSurface)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            StackedCycleRibbonRow(
+                label = comp.currentLabel,
+                days = currDays,
+                bleedDays = currBleed,
+                maxSpan = maxSpan,
+                accentLabelColor = KalaColors.RoseGold
+            )
+            StackedCycleRibbonRow(
+                label = comp.previousLabel,
+                days = prevDays,
+                bleedDays = prevBleed,
+                maxSpan = maxSpan,
+                accentLabelColor = KalaColors.LavenderMuted
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                LegendPill("Bleed", KalaColors.PhaseMenstrual)
+                LegendPill("Follicular", KalaColors.PhaseFollicular)
+                LegendPill("Fertile", KalaColors.PhaseOvulatory)
+                LegendPill("Luteal", KalaColors.PhaseLuteal)
+            }
+        }
+
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("Metric", fontSize = 10.5.sp, color = KalaColors.LavenderDim, modifier = Modifier.weight(1.1f))
             Text(comp.currentLabel, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.RoseGold, modifier = Modifier.weight(1f))
@@ -674,6 +715,52 @@ private fun CycleComparisonCard(
                 Text(label, fontSize = 11.5.sp, color = KalaColors.LavenderMuted, modifier = Modifier.weight(1.1f))
                 Text(curr, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.StarlightIvory, modifier = Modifier.weight(1f))
                 Text(prev, fontSize = 11.5.sp, color = KalaColors.LavenderDim, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun StackedCycleRibbonRow(
+    label: String,
+    days: Int,
+    bleedDays: Int,
+    maxSpan: Float,
+    accentLabelColor: Color
+) {
+    val totalFrac = (days / maxSpan).coerceIn(0.18f, 1f)
+    val ovEst = (days - 14).coerceIn(bleedDays + 2, (days - 4).coerceAtLeast(bleedDays + 2))
+    val fertStart = (ovEst - 4).coerceAtLeast(bleedDays)
+    val fertEnd = (ovEst + 1).coerceAtMost(days)
+    val folW = (fertStart - bleedDays).coerceAtLeast(1).toFloat()
+    val fertW = (fertEnd - fertStart).coerceAtLeast(1).toFloat()
+    val lutW = (days - fertEnd).coerceAtLeast(0).toFloat()
+
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold, color = accentLabelColor)
+            Text("Day 1 → ${days}d", fontSize = 10.sp, color = KalaColors.LavenderDim)
+        }
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(10.dp)
+                .clip(CircleShape)
+                .background(KalaColors.ObsidianBg.copy(alpha = 0.45f))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth(totalFrac)
+                    .height(10.dp)
+                    .clip(CircleShape),
+                horizontalArrangement = Arrangement.spacedBy(1.5.dp)
+            ) {
+                Box(Modifier.weight(bleedDays.toFloat().coerceAtLeast(1f)).height(10.dp).background(KalaColors.PhaseMenstrual))
+                Box(Modifier.weight(folW).height(10.dp).background(KalaColors.PhaseFollicular.copy(alpha = 0.85f)))
+                Box(Modifier.weight(fertW).height(10.dp).background(KalaColors.PhaseOvulatory))
+                if (lutW > 0f) {
+                    Box(Modifier.weight(lutW).height(10.dp).background(KalaColors.PhaseLuteal.copy(alpha = 0.85f)))
+                }
             }
         }
     }

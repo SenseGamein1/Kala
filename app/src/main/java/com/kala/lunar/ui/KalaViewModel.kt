@@ -361,9 +361,17 @@ class KalaViewModel @Inject constructor(
     fun refreshQuickGlanceWithAi() {
         val dash = uiState.value.dashboard ?: return
         viewModelScope.launch {
+            _events.emit(KalaUiEvent.ShowMessage("Syncing Today's At-a-Glance with AI..."))
             val res = repository.enhanceQuickGlanceWithAi(dash, dash.prediction)
             res.onSuccess { map ->
                 modalState.update { it.copy(quickGlanceAiOverrides = map) }
+                _events.emit(KalaUiEvent.ShowMessage("At-a-Glance synced (${map.size} tiles updated with live AI)"))
+            }.onFailure { err ->
+                _events.emit(
+                    KalaUiEvent.ShowMessage(
+                        err.message?.take(72)?.let { "AI Sync skipped: $it" } ?: "AI Sync unavailable — showing local forecast"
+                    )
+                )
             }
         }
     }

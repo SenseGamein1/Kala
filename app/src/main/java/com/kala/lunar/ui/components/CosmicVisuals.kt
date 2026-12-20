@@ -3,8 +3,16 @@ package com.kala.lunar.ui.components
 import android.app.ActivityManager
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -629,10 +637,11 @@ fun HeroLunarOrb(
                     }
             )
 
-            // 4. Inner Celestial Medallion
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+            // 4. Inner Celestial Medallion (tap flips smoothly between Cycle Day & Live Moon/Tithi!)
+            var showMoonFace by remember { mutableStateOf(false) }
+            val orbHaptic = LocalHapticFeedback.current
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .size(184.dp)
                     .clip(CircleShape)
@@ -644,82 +653,147 @@ fun HeroLunarOrb(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = onTapBreathing
+                        onClick = {
+                            orbHaptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            showMoonFace = !showMoonFace
+                        }
                     )
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(horizontal = 8.dp)
-                ) {
-                    MoonPhaseDisk(
-                        phaseFraction = lunar.phaseFraction,
-                        size = 12.dp,
-                        litColor = KalaColors.RoseGold
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "${lunar.illuminationPercent}% • ${lunar.tithiName.replace(" Paksha", "")}",
-                        fontSize = 9.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = KalaColors.LavenderMuted
-                    )
+                AnimatedContent(
+                    targetState = showMoonFace,
+                    transitionSpec = {
+                        (fadeIn(tween(220)) + scaleIn(tween(220), initialScale = 0.92f)) togetherWith
+                            (fadeOut(tween(180)) + scaleOut(tween(180), targetScale = 0.92f))
+                    },
+                    label = "hero_orb_flip"
+                ) { moonMode ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        if (!moonMode) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 8.dp)
+                            ) {
+                                MoonPhaseDisk(
+                                    phaseFraction = lunar.phaseFraction,
+                                    size = 12.dp,
+                                    litColor = KalaColors.RoseGold
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "${lunar.illuminationPercent}% • ${lunar.tithiName.replace(" Paksha", "")}",
+                                    fontSize = 9.5.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    color = KalaColors.LavenderMuted
+                                )
+                            }
+
+                            Spacer(modifier = Modifier.height(5.dp))
+
+                            Text(
+                                text = "Day ${prediction.currentCycleDay}",
+                                style = TextStyle(
+                                    fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 35.sp,
+                                    lineHeight = 36.sp,
+                                    letterSpacing = 0.2.sp,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
+                                color = KalaColors.StarlightIvory
+                            )
+
+                            Spacer(modifier = Modifier.height(2.dp))
+
+                            Text(
+                                text = prediction.activePhase.title,
+                                style = MaterialTheme.typography.labelMedium,
+                                fontSize = 12.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = phaseColor,
+                                textAlign = TextAlign.Center
+                            )
+
+                            Spacer(modifier = Modifier.height(3.dp))
+
+                            val countdownLabel = when {
+                                prediction.daysUntilNextPeriod > 0 -> "Next phase in ~${prediction.daysUntilNextPeriod}d"
+                                prediction.daysUntilNextPeriod == 0 -> "New phase begins today"
+                                else -> "Phase window +${-prediction.daysUntilNextPeriod}d"
+                            }
+                            Text(
+                                text = countdownLabel,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                color = KalaColors.LavenderMuted
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "$progressPct% • Tap for Moon",
+                                fontSize = 8.5.sp,
+                                maxLines = 1,
+                                fontWeight = FontWeight.Medium,
+                                color = phaseColor.copy(alpha = 0.92f),
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(phaseColor.copy(alpha = 0.14f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        } else {
+                            MoonPhaseDisk(
+                                phaseFraction = lunar.phaseFraction,
+                                size = 30.dp,
+                                litColor = KalaColors.RoseGold,
+                                ringColor = KalaColors.RoseGold.copy(alpha = 0.35f)
+                            )
+                            Spacer(modifier = Modifier.height(5.dp))
+                            Text(
+                                text = "${lunar.illuminationPercent}% Lit",
+                                style = TextStyle(
+                                    fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 24.sp,
+                                    lineHeight = 25.sp,
+                                    platformStyle = PlatformTextStyle(includeFontPadding = false)
+                                ),
+                                color = KalaColors.StarlightIvory
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = lunar.phaseDisplayName,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = KalaColors.RoseGold
+                            )
+                            Text(
+                                text = "${lunar.tithiName} • ${lunar.tithiNumberInPaksha}/15",
+                                fontSize = 9.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                color = KalaColors.LavenderMuted
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text(
+                                text = "Tap for Cycle Day",
+                                fontSize = 8.5.sp,
+                                maxLines = 1,
+                                fontWeight = FontWeight.Medium,
+                                color = KalaColors.RoseGold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(KalaColors.RoseGold.copy(alpha = 0.15f))
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
                 }
-
-                Spacer(modifier = Modifier.height(5.dp))
-
-                Text(
-                    text = "Day ${prediction.currentCycleDay}",
-                    style = TextStyle(
-                        fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 35.sp,
-                        lineHeight = 36.sp,
-                        letterSpacing = 0.2.sp,
-                        platformStyle = PlatformTextStyle(includeFontPadding = false)
-                    ),
-                    color = KalaColors.StarlightIvory
-                )
-
-                Spacer(modifier = Modifier.height(2.dp))
-
-                Text(
-                    text = prediction.activePhase.title,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontSize = 12.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = phaseColor,
-                    textAlign = TextAlign.Center
-                )
-
-                Spacer(modifier = Modifier.height(3.dp))
-
-                val countdownLabel = when {
-                    prediction.daysUntilNextPeriod > 0 -> "Next phase in ~${prediction.daysUntilNextPeriod}d"
-                    prediction.daysUntilNextPeriod == 0 -> "New phase begins today"
-                    else -> "Phase window +${-prediction.daysUntilNextPeriod}d"
-                }
-                Text(
-                    text = countdownLabel,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    color = KalaColors.LavenderMuted
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "$progressPct% • Tap to breathe",
-                    fontSize = 8.5.sp,
-                    maxLines = 1,
-                    fontWeight = FontWeight.Medium,
-                    color = phaseColor.copy(alpha = 0.92f),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(phaseColor.copy(alpha = 0.14f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                )
             }
         }
     }
