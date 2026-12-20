@@ -5,7 +5,7 @@
 <h3>A serene, encrypted, offline-first lunar rhythm, cycle & care companion for Android</h3>
 
 <p>
-  <img src="https://img.shields.io/badge/Version-4.0.1-F5BFA9?style=for-the-badge" alt="v4.0.1" />
+  <img src="https://img.shields.io/badge/Version-5.0.0-F5BFA9?style=for-the-badge" alt="v5.0.0" />
   <img src="https://img.shields.io/badge/SQLCipher-AES--256-6ED6A5?style=for-the-badge" alt="SQLCipher AES-256" />
   <img src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white" alt="Kotlin 2.0" />
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=for-the-badge&logo=jetpackcompose&logoColor=white" alt="Jetpack Compose" />
@@ -17,7 +17,7 @@
 
 <p>
   <a href="https://github.com/SenseGamein1/Kala/releases/latest/download/app-release.apk">
-    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Latest%20APK-v4.0.1-E85D75?style=for-the-badge" alt="Download Latest APK" />
+    <img src="https://img.shields.io/badge/%E2%AC%87%EF%B8%8F%20Download%20Latest%20APK-v5.0.0-E85D75?style=for-the-badge" alt="Download Latest APK" />
   </a>
   &nbsp;&nbsp;
   <a href="https://github.com/SenseGamein1/Kala/releases/latest">
@@ -45,7 +45,7 @@
 ## Quick Download & Install
 
 > **Direct APK Download (100% Free & Offline-Ready):**  
-> **[Download Kalā `v4.0.1` (`app-release.apk`)](https://github.com/SenseGamein1/Kala/releases/latest/download/app-release.apk)**  
+> **[Download Kalā `v5.0.0` (`app-release.apk`)](https://github.com/SenseGamein1/Kala/releases/latest/download/app-release.apk)**  
 > Browse all versions & release notes: [github.com/SenseGamein1/Kala/releases](https://github.com/SenseGamein1/Kala/releases/latest)
 
 ### Step-by-Step Installation (Takes 30 Seconds)

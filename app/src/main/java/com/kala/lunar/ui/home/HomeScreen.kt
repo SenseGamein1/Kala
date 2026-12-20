@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -111,7 +113,8 @@ private data class GlanceTileData(
     val label: String,
     val badge: String,
     val detail: String,
-    val accent: Color
+    val accent: Color,
+    val isAiEnhanced: Boolean = false
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -126,6 +129,7 @@ fun HomeScreen(
     quickGlanceAiOverrides: Map<String, Pair<String, String>>,
     autoLodgedUndoLabel: String?,
     previewEpochDay: Long?,
+    listState: LazyListState = rememberLazyListState(),
     onSelectPreviewDate: (Long?) -> Unit,
     onUndoAutoLodge: () -> Unit,
     onDismissAutoLodge: () -> Unit,
@@ -248,7 +252,8 @@ fun HomeScreen(
                 label = "Energy",
                 badge = ai["energy"]?.first ?: energyBadgeDefault,
                 detail = ai["energy"]?.second ?: timeline.feeling.physicalEnergy,
-                accent = phaseColor
+                accent = phaseColor,
+                isAiEnhanced = ai.containsKey("energy")
             ),
             GlanceTileData(
                 id = "mood",
@@ -256,7 +261,8 @@ fun HomeScreen(
                 label = "Mood",
                 badge = ai["mood"]?.first ?: moodBadgeDefault,
                 detail = ai["mood"]?.second ?: timeline.feeling.emotionalBandwidth,
-                accent = KalaColors.PhaseMenstrual
+                accent = KalaColors.PhaseMenstrual,
+                isAiEnhanced = ai.containsKey("mood")
             ),
             GlanceTileData(
                 id = "focus",
@@ -264,7 +270,8 @@ fun HomeScreen(
                 label = "Focus",
                 badge = ai["focus"]?.first ?: if (timeline.phase == CyclePhase.FOLLICULAR || timeline.phase == CyclePhase.OVULATORY) "Sharp" else "Gentle",
                 detail = ai["focus"]?.second ?: timeline.feeling.cognitiveFocus,
-                accent = KalaColors.PhaseFollicular
+                accent = KalaColors.PhaseFollicular,
+                isAiEnhanced = ai.containsKey("focus")
             ),
             GlanceTileData(
                 id = "body",
@@ -272,7 +279,8 @@ fun HomeScreen(
                 label = "Body",
                 badge = ai["body"]?.first ?: bodyBadgeDefault,
                 detail = ai["body"]?.second ?: timeline.contextCue,
-                accent = KalaColors.PhaseOvulatory
+                accent = KalaColors.PhaseOvulatory,
+                isAiEnhanced = ai.containsKey("body")
             )
         )
     }
@@ -289,7 +297,8 @@ fun HomeScreen(
                 label = "Warmth",
                 badge = ai["warmth"]?.first ?: "Comfort",
                 detail = ai["warmth"]?.second ?: (firstAction?.description ?: "Warm tea, gentle hydration & cozy rest."),
-                accent = KalaColors.PhaseFollicular
+                accent = KalaColors.PhaseFollicular,
+                isAiEnhanced = ai.containsKey("warmth")
             ),
             GlanceTileData(
                 id = "call",
@@ -297,7 +306,8 @@ fun HomeScreen(
                 label = if (dashboard.profile.distance == CompanionDistance.LONG_DISTANCE) "Call Vibe" else "Presence",
                 badge = ai["call"]?.first ?: if (timeline.phase == CyclePhase.MENSTRUAL || timeline.phase == CyclePhase.LUTEAL) "Quiet" else "Playful",
                 detail = ai["call"]?.second ?: (secondAction?.description ?: "Low-pressure shared presence without rushing."),
-                accent = KalaColors.PhaseLuteal
+                accent = KalaColors.PhaseLuteal,
+                isAiEnhanced = ai.containsKey("call")
             ),
             GlanceTileData(
                 id = "protect",
@@ -305,7 +315,8 @@ fun HomeScreen(
                 label = "Protect",
                 badge = ai["protect"]?.first ?: "Buffer",
                 detail = ai["protect"]?.second ?: (thirdAction?.description ?: timeline.doItems.joinToString(" • ")),
-                accent = KalaColors.PhaseOvulatory
+                accent = KalaColors.PhaseOvulatory,
+                isAiEnhanced = ai.containsKey("protect")
             ),
             GlanceTileData(
                 id = "avoid",
@@ -313,12 +324,14 @@ fun HomeScreen(
                 label = "Avoid",
                 badge = ai["avoid"]?.first ?: "Skip",
                 detail = ai["avoid"]?.second ?: ("Try skipping: " + timeline.avoidItems.joinToString(" • ")),
-                accent = KalaColors.PhaseMenstrual
+                accent = KalaColors.PhaseMenstrual,
+                isAiEnhanced = ai.containsKey("avoid")
             )
         )
     }
 
     LazyColumn(
+        state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 112.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -378,11 +391,15 @@ fun HomeScreen(
             )
         }
 
-        // 3. Living Celestial Cycle Orb (tapping opens Calm Breath!)
+        // 3. Living Celestial Cycle Orb (tapping opens Calm Breath; gently responds to scroll!)
         item(key = "hero_orb") {
             HeroLunarOrb(
                 prediction = displayPrediction,
                 lunar = timeline.lunar,
+                scrollFraction = {
+                    val idx = listState.firstVisibleItemIndex
+                    if (idx > 2) 1f else ((idx * 340f + listState.firstVisibleItemScrollOffset) / 680f).coerceIn(0f, 1f)
+                },
                 onTapBreathing = onOpenBreathing
             )
         }
@@ -400,13 +417,20 @@ fun HomeScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = if (dashboard.profile.mode == AppMode.COMPANION) "At a Glance • $tag" else "Your Rhythm • $tag",
-                        fontFamily = KalaDisplayFont,
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = KalaColors.StarlightIvory
-                    )
+                    Column {
+                        Text(
+                            text = if (dashboard.profile.mode == AppMode.COMPANION) "At a Glance • $tag" else "Your Rhythm • $tag",
+                            fontFamily = KalaDisplayFont,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = KalaColors.StarlightIvory
+                        )
+                        Text(
+                            text = "Tap any tile to expand details",
+                            fontSize = 10.sp,
+                            color = KalaColors.LavenderDim
+                        )
+                    }
                     if (cloudAiConfigured && !isTimeTraveling) {
                         Row(
                             modifier = Modifier
@@ -655,10 +679,15 @@ private fun QuickGlanceSymbolTile(
 ) {
     val scale by animateFloatAsState(
         targetValue = if (selected) 1.04f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow),
         label = "glance_pop"
     )
-    Column(
+    val chevronRot by animateFloatAsState(
+        targetValue = if (selected) 180f else 0f,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMedium),
+        label = "glance_chev"
+    )
+    Box(
         modifier = modifier
             .graphicsLayer {
                 scaleX = scale
@@ -666,38 +695,61 @@ private fun QuickGlanceSymbolTile(
             }
             .clip(RoundedCornerShape(18.dp))
             .background(
-                if (selected) tile.accent.copy(alpha = if (KalaColors.isDark) 0.22f else 0.16f)
+                if (selected) tile.accent.copy(alpha = if (KalaColors.isDark) 0.24f else 0.16f)
                 else KalaColors.ChipSurface
             )
             .border(
-                width = if (selected) 1.2.dp else 0.7.dp,
+                width = if (selected) 1.3.dp else 0.75.dp,
                 color = if (selected) tile.accent else KalaColors.IndigoBorder,
                 shape = RoundedCornerShape(18.dp)
             )
             .clickable(onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        KalaGlanceGlyph(
-            id = tile.id,
-            tint = if (selected) tile.accent else tile.accent.copy(alpha = 0.88f),
-            size = 28.dp
-        )
-        Text(
-            text = tile.label,
-            fontSize = 10.sp,
-            color = KalaColors.LavenderDim,
-            maxLines = 1
-        )
-        Text(
-            text = tile.badge,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (selected) tile.accent else KalaColors.StarlightIvory,
-            maxLines = 1,
-            textAlign = TextAlign.Center
-        )
+        if (tile.isAiEnhanced) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 7.dp, end = 7.dp)
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(KalaColors.RoseGold)
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 6.dp, start = 4.dp, end = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            KalaGlanceGlyph(
+                id = tile.id,
+                tint = if (selected) tile.accent else tile.accent.copy(alpha = 0.90f),
+                size = 28.dp
+            )
+            Text(
+                text = tile.label,
+                fontSize = 10.sp,
+                color = KalaColors.LavenderDim,
+                maxLines = 1
+            )
+            Text(
+                text = tile.badge,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (selected) tile.accent else KalaColors.StarlightIvory,
+                maxLines = 1,
+                textAlign = TextAlign.Center
+            )
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (selected) "Collapse" else "Expand",
+                tint = if (selected) tile.accent else KalaColors.LavenderDim.copy(alpha = 0.65f),
+                modifier = Modifier
+                    .size(13.dp)
+                    .graphicsLayer { rotationZ = chevronRot }
+            )
+        }
     }
 }
 
@@ -707,49 +759,68 @@ private fun ExpandedGlanceCard(
     onAskAi: () -> Unit,
     onClose: () -> Unit
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(KalaColors.IndigoCard)
-            .border(0.9.dp, tile.accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
-            .padding(14.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+    AnimatedContent(
+        targetState = tile,
+        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(150)) },
+        label = "glance_swap"
+    ) { shown ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(18.dp))
+                .background(KalaColors.IndigoCard)
+                .border(0.9.dp, shown.accent.copy(alpha = 0.55f), RoundedCornerShape(18.dp))
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KalaGlanceGlyph(id = tile.id, tint = tile.accent, size = 24.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    KalaGlanceGlyph(id = shown.id, tint = shown.accent, size = 26.dp)
+                    Column {
+                        Text(
+                            text = "${shown.label} • ${shown.badge}",
+                            fontFamily = KalaDisplayFont,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = shown.accent
+                        )
+                        if (shown.isAiEnhanced) {
+                            Text("✦ Personalized by AI", fontSize = 9.5.sp, color = KalaColors.RoseGold)
+                        }
+                    }
+                }
                 Text(
-                    text = "${tile.label} • ${tile.badge}",
-                    fontFamily = KalaDisplayFont,
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = tile.accent
+                    text = "Hide",
+                    fontSize = 11.sp,
+                    color = KalaColors.LavenderDim,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(KalaColors.ChipSurface)
+                        .clickable(onClick = onClose)
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
             Text(
-                text = "Hide",
-                fontSize = 11.sp,
-                color = KalaColors.LavenderDim,
-                modifier = Modifier.clickable(onClick = onClose)
+                text = shown.detail,
+                style = MaterialTheme.typography.bodySmall,
+                color = KalaColors.StarlightIvory
+            )
+            Text(
+                text = "Ask AI for deeper ideas →",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = KalaColors.RoseGold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(KalaColors.RoseGold.copy(alpha = 0.14f))
+                    .clickable(onClick = onAskAi)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
-        Text(
-            text = tile.detail,
-            style = MaterialTheme.typography.bodySmall,
-            color = KalaColors.StarlightIvory
-        )
-        Text(
-            text = "Ask AI for deeper ideas →",
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = KalaColors.RoseGold,
-            modifier = Modifier.clickable(onClick = onAskAi)
-        )
     }
 }
 
@@ -1172,15 +1243,27 @@ private fun ExpandableDailyInsightCard(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                Text("✨", fontSize = 15.sp)
-                Spacer(modifier = Modifier.width(8.dp))
+                KalaGlanceGlyph(id = "spark", tint = KalaColors.PhaseFollicular, size = 28.dp)
+                Spacer(modifier = Modifier.width(10.dp))
                 Column {
-                    Text(
-                        text = "Daily Tip & Science Fact",
-                        fontFamily = KalaDisplayFont,
-                        fontSize = 16.sp,
-                        color = KalaColors.StarlightIvory
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = "Daily Insight & Science",
+                            fontFamily = KalaDisplayFont,
+                            fontSize = 16.sp,
+                            color = KalaColors.StarlightIvory
+                        )
+                        Text(
+                            text = dashboard.prediction.activePhase.shortLabel,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = dashboard.prediction.activePhase.accentColor(),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(dashboard.prediction.activePhase.accentColor().copy(alpha = 0.16f))
+                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                        )
+                    }
                     if (!expanded) {
                         Text(
                             text = wisdom.todayTip,
@@ -1201,8 +1284,21 @@ private fun ExpandableDailyInsightCard(
             }
         }
 
-        AnimatedVisibility(visible = expanded) {
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(200)),
+            exit = shrinkVertically(spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(160))
+        ) {
+            val activeHormone = dashboard.hormoneCurve.getOrNull((dashboard.prediction.currentCycleDay - 1).coerceIn(0, (dashboard.hormoneCurve.size - 1).coerceAtLeast(0)))
             Column(modifier = Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Visual mini signal strip (instant hormone/driver snapshot before reading!)
+                if (activeHormone != null) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VisualMiniBar("Estrogen", activeHormone.estrogenNormalized, KalaColors.PhaseOvulatory, Modifier.weight(1f))
+                        VisualMiniBar("Progesterone", activeHormone.progesteroneNormalized, KalaColors.PhaseLuteal, Modifier.weight(1f))
+                        VisualMiniBar("LH Peak", activeHormone.lhNormalized, KalaColors.PhaseFollicular, Modifier.weight(1f))
+                    }
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1245,6 +1341,34 @@ private fun ExpandableDailyInsightCard(
                 Text(text = body, style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
                 Text(text = wisdom.sourceLabel, fontSize = 10.sp, color = KalaColors.LavenderDim)
             }
+        }
+    }
+}
+
+@Composable
+private fun VisualMiniBar(label: String, fraction: Float, color: Color, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(KalaColors.ChipSurface)
+            .padding(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(label, fontSize = 9.5.sp, color = KalaColors.LavenderDim, maxLines = 1)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(CircleShape)
+                .background(KalaColors.IndigoBorder.copy(alpha = 0.45f))
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(fraction.coerceIn(0.08f, 1f))
+                    .height(5.dp)
+                    .clip(CircleShape)
+                    .background(color)
+            )
         }
     }
 }

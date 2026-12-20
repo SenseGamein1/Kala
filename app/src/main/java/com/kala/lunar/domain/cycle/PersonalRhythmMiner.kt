@@ -167,7 +167,17 @@ object PersonalRhythmMiner {
             if (list.isEmpty()) "—" else "${String.format("%.1f", list.map(sel).average())}/5"
 
         fun topReliefStr(list: List<RemedyLogRecord>): String =
-            computeRemedyStats(list).firstOrNull()?.remedyType?.label?.substringBefore(" ") ?: "—"
+            when (computeRemedyStats(list).firstOrNull()?.remedyType) {
+                com.kala.lunar.domain.model.RemedyType.HEATING_PAD -> "Heat Pad"
+                com.kala.lunar.domain.model.RemedyType.ORS_ELECTROLYTES -> "ORS"
+                com.kala.lunar.domain.model.RemedyType.GINGER_FENNEL_TEA -> "Tea"
+                com.kala.lunar.domain.model.RemedyType.IRON_VIT_D -> "Iron/Vit D"
+                com.kala.lunar.domain.model.RemedyType.LIGHT_STRETCHING -> "Stretch"
+                com.kala.lunar.domain.model.RemedyType.WARM_BATH -> "Warm Bath"
+                com.kala.lunar.domain.model.RemedyType.REST_SLEEP -> "Rest"
+                com.kala.lunar.domain.model.RemedyType.PAINKILLER -> "Relief"
+                null -> "—"
+            }
 
         val currBleed = curr.bleedEndEpochDay?.let { "${(it - curr.startEpochDay) + 1}d" } ?: "—"
         val prevBleed = prev.bleedEndEpochDay?.let { "${(it - prev.startEpochDay) + 1}d" } ?: "—"

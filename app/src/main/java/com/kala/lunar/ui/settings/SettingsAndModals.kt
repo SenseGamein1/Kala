@@ -168,13 +168,13 @@ fun SettingsScreen(
         item(key = "settings_title") {
             Column {
                 Text(
-                    text = "Backup, AI & Appearance",
+                    text = "Settings & Vault",
                     fontFamily = com.kala.lunar.ui.theme.KalaDisplayFont,
                     fontWeight = FontWeight.SemiBold,
-                    fontSize = 25.sp,
+                    fontSize = 26.sp,
                     color = KalaColors.StarlightIvory
                 )
-                Text("Consistent theme, live AI models & encrypted backup.", style = MaterialTheme.typography.bodySmall)
+                Text("Encrypted backups, AI firewall, theme & privacy lock.", style = MaterialTheme.typography.bodySmall)
             }
         }
 

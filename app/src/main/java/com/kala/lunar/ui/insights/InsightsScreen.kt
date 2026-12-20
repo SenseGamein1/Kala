@@ -193,22 +193,41 @@ fun InsightsScreen(
                 Text(variability.clinicalRangeNote, style = MaterialTheme.typography.bodySmall)
 
                 if (variability.topSymptoms.isNotEmpty()) {
+                    val maxCnt = variability.topSymptoms.maxOf { it.second }.coerceAtLeast(1)
                     Spacer(modifier = Modifier.height(12.dp))
                     Text("Frequent Logged Signals", style = MaterialTheme.typography.labelMedium, color = KalaColors.LavenderMuted)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        variability.topSymptoms.forEach { (name, count) ->
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(14.dp))
-                                    .background(KalaColors.VelvetSurface)
-                                    .border(0.7.dp, KalaColors.IndigoBorder, RoundedCornerShape(14.dp))
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        variability.topSymptoms.take(6).forEach { (name, count) ->
+                            val frac = (count.toFloat() / maxCnt).coerceIn(0.14f, 1f)
+                            val barCol = when {
+                                name.contains("Cramp", true) || name.contains("Clot", true) -> KalaColors.PhaseMenstrual
+                                name.contains("Stress", true) -> KalaColors.PhaseFollicular
+                                name.contains("Calm", true) || name.contains("Steady", true) -> KalaColors.PhaseOvulatory
+                                else -> KalaColors.PhaseLuteal
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Text("$name ($count)", style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
+                                Text(name, fontSize = 11.5.sp, color = KalaColors.StarlightIvory, modifier = Modifier.width(96.dp), maxLines = 1)
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(8.dp)
+                                        .clip(CircleShape)
+                                        .background(KalaColors.ChipSurface)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(frac)
+                                            .height(8.dp)
+                                            .clip(CircleShape)
+                                            .background(barCol.copy(alpha = 0.85f))
+                                    )
+                                }
+                                Text("$count×", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = barCol, modifier = Modifier.width(28.dp))
                             }
                         }
                     }
@@ -261,27 +280,35 @@ fun InsightsScreen(
 
                 if (dashboard.phasePatterns.isNotEmpty()) {
                     dashboard.phasePatterns.forEach { pat ->
-                        Row(
+                        val daysLbl = if (pat.loggedDays == 1) "1 day" else "${pat.loggedDays} days"
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(14.dp))
                                 .background(KalaColors.ChipSurface)
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(pat.phase.title, style = MaterialTheme.typography.labelMedium, color = KalaColors.RoseGold)
-                                Text(
-                                    "${pat.loggedDays} day(s) • Top mood: ${pat.topMood}",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
+                                Text("$daysLbl • ${pat.topMood}", fontSize = 11.sp, color = KalaColors.LavenderMuted)
                             }
-                            Text(
-                                "E ${String.format("%.1f", pat.avgEnergy)}/5 • S ${String.format("%.1f", pat.avgStress)}/5",
-                                fontSize = 11.sp,
-                                color = KalaColors.LavenderMuted
-                            )
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Energy", fontSize = 10.sp, color = KalaColors.LavenderDim, modifier = Modifier.width(42.dp))
+                                Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(KalaColors.IndigoBorder.copy(alpha = 0.45f))) {
+                                    Box(Modifier.fillMaxWidth((pat.avgEnergy / 5f).coerceIn(0.08f, 1f)).height(6.dp).clip(CircleShape).background(KalaColors.PhaseOvulatory))
+                                }
+                                Text(String.format("%.1f", pat.avgEnergy), fontSize = 10.sp, color = KalaColors.PhaseOvulatory, modifier = Modifier.width(22.dp))
+                                Text("Stress", fontSize = 10.sp, color = KalaColors.LavenderDim, modifier = Modifier.width(38.dp))
+                                Box(Modifier.weight(1f).height(6.dp).clip(CircleShape).background(KalaColors.IndigoBorder.copy(alpha = 0.45f))) {
+                                    Box(Modifier.fillMaxWidth((pat.avgStress / 5f).coerceIn(0.08f, 1f)).height(6.dp).clip(CircleShape).background(KalaColors.PhaseFollicular))
+                                }
+                                Text(String.format("%.1f", pat.avgStress), fontSize = 10.sp, color = KalaColors.PhaseFollicular, modifier = Modifier.width(22.dp))
+                            }
                         }
                     }
                 }
@@ -315,7 +342,9 @@ fun InsightsScreen(
                     sortedDesc.take(8).forEachIndexed { idx, c ->
                         val startStr = LocalDate.ofEpochDay(c.startEpochDay).format(fmt)
                         val nextCycle = if (idx > 0) sortedDesc[idx - 1] else null
-                        val lenLabel = nextCycle?.let { "${it.startEpochDay - c.startEpochDay}d" } ?: "Current"
+                        val gapDays = nextCycle?.let { (it.startEpochDay - c.startEpochDay).toInt() }
+                        val lenLabel = gapDays?.let { "${it}d" } ?: "Current"
+                        val isLongGap = (gapDays ?: 0) > 50 || c.isIntentionalSkipped
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -328,23 +357,25 @@ fun InsightsScreen(
                                 Text("$startStr • $lenLabel", style = MaterialTheme.typography.bodyMedium, color = KalaColors.StarlightIvory)
                                 val bleedStr = c.bleedEndEpochDay?.let { "Bleed ${(it - c.startEpochDay) + 1}d" } ?: "Ongoing"
                                 Text(
-                                    text = bleedStr + if (c.isIntentionalSkipped) " • Marked Skipped" else "",
+                                    text = bleedStr + if (c.isIntentionalSkipped) " • Marked Skipped" else if (isLongGap) " • Unlogged gap?" else "",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = if (c.isIntentionalSkipped) KalaColors.PhaseFollicular else KalaColors.LavenderDim
+                                    color = if (isLongGap) KalaColors.PhaseFollicular else KalaColors.LavenderDim
                                 )
                             }
-                            OutlinedButton(
-                                onClick = { onToggleCycleSkipped(c.id) },
-                                shape = RoundedCornerShape(10.dp),
-                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = if (c.isIntentionalSkipped) "Unskip" else "Skipped",
-                                    fontSize = 11.sp,
-                                    color = KalaColors.LavenderMuted
-                                )
+                            if (isLongGap) {
+                                OutlinedButton(
+                                    onClick = { onToggleCycleSkipped(c.id) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                                ) {
+                                    Text(
+                                        text = if (c.isIntentionalSkipped) "Undo Skip" else "Skip Gap",
+                                        fontSize = 11.sp,
+                                        color = KalaColors.PhaseFollicular
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(6.dp))
                             }
-                            Spacer(modifier = Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Rounded.DeleteOutline,
                                 contentDescription = "Delete Cycle",

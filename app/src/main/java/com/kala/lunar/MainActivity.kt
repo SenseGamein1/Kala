@@ -11,10 +11,18 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.biometric.BiometricPrompt
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -302,8 +310,40 @@ private fun KalaAppRoot(
         )
     }
 
+    val homeListState = rememberLazyListState()
+    val todayLog = dash.logsByDay[dash.todayEpochDay]
+    val effectiveBackdropPhase = remember(uiState.previewEpochDay, dash.prediction, dash.cycles, dash.logsByDay, dash.profile) {
+        val pd = uiState.previewEpochDay ?: dash.todayEpochDay
+        if (pd == dash.todayEpochDay) {
+            dash.prediction.activePhase
+        } else {
+            val activeStart = dash.prediction.activeCycleStartEpochDay ?: (dash.todayEpochDay - dash.prediction.currentCycleDay + 1)
+            val len = dash.prediction.expectedCycleLength.coerceIn(21, 45)
+            val d = ((((pd - activeStart) % len) + len) % len).toInt() + 1
+            val bleed = dash.prediction.expectedBleedLength
+            val ov = (len - 14).coerceIn(bleed + 3, len - 7)
+            when {
+                d <= bleed -> com.kala.lunar.domain.model.CyclePhase.MENSTRUAL
+                d < ov - 4 -> com.kala.lunar.domain.model.CyclePhase.FOLLICULAR
+                d <= ov + 1 -> com.kala.lunar.domain.model.CyclePhase.OVULATORY
+                else -> com.kala.lunar.domain.model.CyclePhase.LUTEAL
+            }
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        CosmicBackdrop()
+        CosmicBackdrop(
+            activePhase = effectiveBackdropPhase,
+            crampIntensity = todayLog?.crampIntensity ?: 0,
+            stressLevel = todayLog?.stressLevel ?: 2,
+            tabIndex = currentTab.ordinal,
+            scrollProgress = {
+                if (currentTab == KalaTab.HOME) {
+                    val idx = homeListState.firstVisibleItemIndex
+                    ((idx * 320f + homeListState.firstVisibleItemScrollOffset) / 1400f).coerceIn(0f, 1.2f)
+                } else 0.15f
+            }
+        )
 
         Scaffold(
             containerColor = Color.Transparent,
@@ -391,19 +431,29 @@ private fun KalaAppRoot(
                     .fillMaxSize()
                     .statusBarsPadding()
             ) {
-                stateHolder.SaveableStateProvider(currentTab.route) {
-                    when (currentTab) {
-                        KalaTab.HOME -> HomeScreen(
-                            dashboard = dash,
-                            aiQuery = uiState.aiQuery,
-                            isAiThinking = uiState.isAiThinking,
-                            isRefreshingWisdom = uiState.isRefreshingWisdom,
-                            cloudAiConfigured = cloudAiConfigured,
-                            chatTurnCount = uiState.aiChatHistory.size,
-                            quickGlanceAiOverrides = uiState.quickGlanceAiOverrides,
-                            autoLodgedUndoLabel = uiState.autoLodgedUndoLabel,
-                            previewEpochDay = uiState.previewEpochDay,
-                            onSelectPreviewDate = viewModel::selectPreviewEpochDay,
+                AnimatedContent(
+                    targetState = currentTab,
+                    transitionSpec = {
+                        val dir = if (targetState.ordinal > initialState.ordinal) 1 else -1
+                        (fadeIn(tween(220)) + slideInHorizontally(tween(240)) { it / 18 * dir }) togetherWith
+                            (fadeOut(tween(170)) + slideOutHorizontally(tween(200)) { -it / 22 * dir })
+                    },
+                    label = "tab_transition"
+                ) { tab ->
+                    stateHolder.SaveableStateProvider(tab.route) {
+                        when (tab) {
+                            KalaTab.HOME -> HomeScreen(
+                                dashboard = dash,
+                                aiQuery = uiState.aiQuery,
+                                isAiThinking = uiState.isAiThinking,
+                                isRefreshingWisdom = uiState.isRefreshingWisdom,
+                                cloudAiConfigured = cloudAiConfigured,
+                                chatTurnCount = uiState.aiChatHistory.size,
+                                quickGlanceAiOverrides = uiState.quickGlanceAiOverrides,
+                                autoLodgedUndoLabel = uiState.autoLodgedUndoLabel,
+                                previewEpochDay = uiState.previewEpochDay,
+                                listState = homeListState,
+                                onSelectPreviewDate = viewModel::selectPreviewEpochDay,
                             onUndoAutoLodge = viewModel::undoAutoLodgedAction,
                             onDismissAutoLodge = viewModel::dismissAutoLodgedBanner,
                             onAiQueryChange = viewModel::updateAiQuery,
@@ -466,6 +516,7 @@ private fun KalaAppRoot(
                             isCheckingUpdate = uiState.isCheckingUpdate,
                             onCheckUpdates = viewModel::checkForUpdatesManually
                         )
+                        }
                     }
                 }
             }

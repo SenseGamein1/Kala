@@ -1,6 +1,14 @@
 package com.kala.lunar.ui.lunar
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -47,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.kala.lunar.data.repository.KalaDashboardSnapshot
 import com.kala.lunar.domain.astronomy.MeeusLunarCalculator
+import com.kala.lunar.ui.components.KalaGlanceGlyph
 import com.kala.lunar.ui.components.MoonPhaseDisk
 import com.kala.lunar.ui.theme.KalaColors
 import com.kala.lunar.ui.theme.KalaDisplayFont
@@ -227,53 +236,70 @@ fun LunarHeritageScreen(
                         Switch(checked = showCk, onCheckedChange = onToggleChandraKala)
                     }
 
-                    if (showCk) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            ChandraKalaSilhouetteCanvas(
-                                focusY = ck.normalizedBodyY,
-                                modifier = Modifier
-                                    .width(120.dp)
-                                    .height(220.dp)
-                            )
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    AnimatedVisibility(
+                        visible = showCk,
+                        enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                        exit = shrinkVertically(tween(220, easing = FastOutSlowInEasing)) + fadeOut(tween(150))
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = ck.focusZoneLabel,
-                                    fontFamily = KalaDisplayFont,
-                                    fontSize = 22.sp,
-                                    color = KalaColors.StarlightIvory
-                                )
-                                Text(
-                                    text = ck.poeticContext,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontStyle = FontStyle.Italic,
-                                    color = KalaColors.LavenderMuted
-                                )
-                                Box(
+                                ChandraKalaSilhouetteCanvas(
+                                    focusY = ck.normalizedBodyY,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(KalaColors.RoseGold.copy(alpha = 0.14f))
-                                        .padding(10.dp)
+                                        .width(120.dp)
+                                        .height(220.dp)
+                                )
+                                Spacer(modifier = Modifier.width(14.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = "✨ ${ck.affectionateNote}",
-                                        style = MaterialTheme.typography.bodySmall,
+                                        text = ck.focusZoneLabel,
+                                        fontFamily = KalaDisplayFont,
+                                        fontSize = 22.sp,
                                         color = KalaColors.StarlightIvory
                                     )
+                                    Text(
+                                        text = ck.poeticContext,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontStyle = FontStyle.Italic,
+                                        color = KalaColors.LavenderMuted
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(KalaColors.RoseGold.copy(alpha = 0.14f))
+                                            .padding(10.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        verticalAlignment = Alignment.Top
+                                    ) {
+                                        KalaGlanceGlyph(
+                                            id = "spark",
+                                            tint = KalaColors.RoseGold,
+                                            size = 15.dp,
+                                            modifier = Modifier.padding(top = 2.dp)
+                                        )
+                                        Text(
+                                            text = ck.affectionateNote,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = KalaColors.StarlightIvory
+                                        )
+                                    }
                                 }
                             }
                         }
-                    } else {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text("Focus map hidden for privacy. Toggle anytime to view.", style = MaterialTheme.typography.bodySmall)
+                    }
+                    AnimatedVisibility(visible = !showCk) {
+                        Column {
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("Focus map hidden for privacy. Toggle anytime to view.", style = MaterialTheme.typography.bodySmall)
+                        }
                     }
                 }
             }
@@ -287,6 +313,9 @@ fun LunarHeritageScreen(
                 Triple("🧘", "Gentle Move", ck.rituCharyaMovement),
                 Triple("🌙", "Sleep Cue", "Dim bright screens 30 min early; consistent bedtime anchors lunar & cycle rhythm.")
             )
+            var lastRitualIdx by remember { mutableStateOf<Int?>(null) }
+            val ritualGlyphIds = listOf("nourish", "infusion", "move", "sleep")
+            val ritualTints = listOf(KalaColors.PhaseFollicular, KalaColors.PhaseOvulatory, KalaColors.RoseGold, KalaColors.PhaseLuteal)
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     text = "Ritu-Charya • ${dashboard.prediction.activePhase.shortLabel}",
@@ -297,38 +326,54 @@ fun LunarHeritageScreen(
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (i in 0..1) {
                         RitualTileCard(
-                            emoji = tiles[i].first,
+                            glyphId = ritualGlyphIds[i],
+                            tint = ritualTints[i],
                             title = tiles[i].second,
                             selected = selectedRitual == i,
                             modifier = Modifier.weight(1f),
-                            onClick = { selectedRitual = if (selectedRitual == i) null else i }
+                            onClick = {
+                                if (selectedRitual == i) selectedRitual = null
+                                else { lastRitualIdx = i; selectedRitual = i }
+                            }
                         )
                     }
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     for (i in 2..3) {
                         RitualTileCard(
-                            emoji = tiles[i].first,
+                            glyphId = ritualGlyphIds[i],
+                            tint = ritualTints[i],
                             title = tiles[i].second,
                             selected = selectedRitual == i,
                             modifier = Modifier.weight(1f),
-                            onClick = { selectedRitual = if (selectedRitual == i) null else i }
+                            onClick = {
+                                if (selectedRitual == i) selectedRitual = null
+                                else { lastRitualIdx = i; selectedRitual = i }
+                            }
                         )
                     }
                 }
-                AnimatedVisibility(visible = selectedRitual != null) {
-                    selectedRitual?.let { idx ->
-                        val (em, t, body) = tiles[idx]
+                if (selectedRitual != null) lastRitualIdx = selectedRitual
+                AnimatedVisibility(
+                    visible = selectedRitual != null,
+                    enter = expandVertically(spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)) + fadeIn(tween(220)),
+                    exit = shrinkVertically(spring(dampingRatio = 0.90f, stiffness = Spring.StiffnessMediumLow)) + fadeOut(tween(180))
+                ) {
+                    lastRitualIdx?.let { idx ->
+                        val (_, t, body) = tiles[idx]
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(KalaColors.IndigoCard)
-                                .border(0.8.dp, KalaColors.PhaseOvulatory.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                .border(0.8.dp, ritualTints[idx].copy(alpha = 0.50f), RoundedCornerShape(16.dp))
                                 .padding(14.dp)
                         ) {
-                            Text("$em $t", style = MaterialTheme.typography.titleMedium, color = KalaColors.PhaseOvulatory)
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                KalaGlanceGlyph(id = ritualGlyphIds[idx], tint = ritualTints[idx], size = 24.dp)
+                                Text(t, style = MaterialTheme.typography.titleMedium, color = ritualTints[idx])
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
                             Text(body, style = MaterialTheme.typography.bodySmall, color = KalaColors.StarlightIvory)
                         }
                     }
@@ -354,7 +399,8 @@ private fun LunarStatPill(label: String, value: String, color: Color, modifier: 
 
 @Composable
 private fun RitualTileCard(
-    emoji: String,
+    glyphId: String,
+    tint: Color,
     title: String,
     selected: Boolean,
     modifier: Modifier = Modifier,
@@ -363,10 +409,10 @@ private fun RitualTileCard(
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) KalaColors.PhaseOvulatory.copy(alpha = 0.16f) else KalaColors.ChipSurface)
+            .background(if (selected) tint.copy(alpha = 0.16f) else KalaColors.ChipSurface)
             .border(
                 if (selected) 1.dp else 0.7.dp,
-                if (selected) KalaColors.PhaseOvulatory else KalaColors.IndigoBorder,
+                if (selected) tint else KalaColors.IndigoBorder,
                 RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
@@ -374,8 +420,8 @@ private fun RitualTileCard(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
-        Text(emoji, fontSize = 18.sp)
-        Spacer(modifier = Modifier.width(7.dp))
+        KalaGlanceGlyph(id = glyphId, tint = tint, size = 24.dp)
+        Spacer(modifier = Modifier.width(8.dp))
         Text(title, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = KalaColors.StarlightIvory, textAlign = TextAlign.Center)
     }
 }

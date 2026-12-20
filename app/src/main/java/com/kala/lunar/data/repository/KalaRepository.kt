@@ -349,13 +349,13 @@ class KalaRepository @Inject constructor(
             }
 
             val summary = buildString {
-                if (actualCount > 0) append("$actualCount bleed day(s)")
+                if (actualCount > 0) append(if (actualCount == 1) "1 bleed day" else "$actualCount bleed days")
                 else if (predStartInMonth != null && predEndInMonth != null) {
                     append("Est. ${LocalDate.ofEpochDay(predStartInMonth).format(shortFmt)}–${LocalDate.ofEpochDay(predEndInMonth).dayOfMonth}")
                 }
                 if (loggedCount > 0) {
                     if (isNotEmpty()) append(" • ")
-                    append("$loggedCount log(s)")
+                    append(if (loggedCount == 1) "1 log" else "$loggedCount logs")
                 }
             }
 
