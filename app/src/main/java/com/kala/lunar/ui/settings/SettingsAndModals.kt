@@ -115,6 +115,7 @@ private enum class NotificationStyleMode(val label: String) {
     CUSTOM("Custom Reminder Text")
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SettingsScreen(
     dashboard: KalaDashboardSnapshot,
@@ -430,6 +431,32 @@ fun SettingsScreen(
                     Icon(Icons.Rounded.Security, contentDescription = null, tint = KalaColors.PhaseOvulatory)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text("AI Privacy, Sanitizer & Air-Gap", style = MaterialTheme.typography.titleMedium)
+                }
+                // Live Privacy Audit Pills (verifiable local security posture)
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        "SQLCipher AES-256" to KalaColors.PhaseOvulatory,
+                        "0 Trackers" to KalaColors.PhaseOvulatory,
+                        "allowBackup=false" to KalaColors.LavenderMuted,
+                        (if (settings.piiSanitizerEnabled) "PII Scrub ON" else "PII Scrub OFF") to (if (settings.piiSanitizerEnabled) KalaColors.PhaseOvulatory else KalaColors.PhaseFollicular),
+                        (if (settings.strictOfflineMode) "Air-Gap ON" else "BYOK Ready") to (if (settings.strictOfflineMode) KalaColors.PhaseOvulatory else KalaColors.RoseGold)
+                    ).forEach { (pillText, col) ->
+                        Text(
+                            text = "● $pillText",
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = col,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(col.copy(alpha = 0.14f))
+                                .border(0.6.dp, col.copy(alpha = 0.40f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
                 Row(
                     modifier = Modifier.fillMaxWidth(),

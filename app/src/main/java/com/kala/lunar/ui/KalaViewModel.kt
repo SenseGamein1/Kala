@@ -649,6 +649,8 @@ class KalaViewModel @Inject constructor(
         val upd = uiState.value.availableUpdate ?: return
         modalState.update { it.copy(updateProgress = 0.02f) }
         viewModelScope.launch {
+            // Automatically protect existing encrypted data with a rolling safety snapshot before update install
+            runCatching { repository.captureManualSnapshot() }.onSuccess { refreshSafetySnapshots() }
             val res = repository.downloadAndInstallUpdate(upd) { frac ->
                 modalState.update { it.copy(updateProgress = frac) }
             }

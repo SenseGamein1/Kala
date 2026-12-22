@@ -414,17 +414,56 @@ fun HomeScreen(
             )
         }
 
-        // 3. Living Celestial Cycle Orb (tapping opens Calm Breath; gently responds to scroll!)
+        // 3. Living Celestial Cycle Orb (tapping flips Day ↔ Moon/Tithi; gently responds to scroll!)
         item(key = "hero_orb") {
-            HeroLunarOrb(
-                prediction = displayPrediction,
-                lunar = timeline.lunar,
-                scrollFraction = {
-                    val idx = listState.firstVisibleItemIndex
-                    if (idx > 2) 1f else ((idx * 340f + listState.firstVisibleItemScrollOffset) / 680f).coerceIn(0f, 1f)
-                },
-                onTapBreathing = onOpenBreathing
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+                HeroLunarOrb(
+                    prediction = displayPrediction,
+                    lunar = timeline.lunar,
+                    scrollFraction = {
+                        val idx = listState.firstVisibleItemIndex
+                        if (idx > 2) 1f else ((idx * 340f + listState.firstVisibleItemScrollOffset) / 680f).coerceIn(0f, 1f)
+                    },
+                    onTapBreathing = onOpenBreathing
+                )
+                // 1-Line Poetic "Emotional Weather" (tuned dynamically to phase, symptoms & live AI!)
+                val emotionalWeather = remember(timeline, quickGlanceAiOverrides, isTimeTraveling) {
+                    val aiMoodLine = if (!isTimeTraveling) quickGlanceAiOverrides["mood"]?.second?.substringBefore(".")?.trim()?.takeIf { it.length in 16..76 } else null
+                    when {
+                        aiMoodLine != null -> aiMoodLine
+                        (timeline.actualLog?.crampIntensity ?: 0) >= 5 -> "Low tide and tender — keep warmth close and pressure zero."
+                        timeline.phase == CyclePhase.MENSTRUAL -> "Soft, inward tide — favor slow warmth, hydration & gentle quiet."
+                        timeline.phase == CyclePhase.FOLLICULAR -> "Rising light and clarity — a bright window for fresh ideas & laughs."
+                        timeline.phase == CyclePhase.OVULATORY -> "Full warmth and poise — great evening for a long, unhurried catch-up."
+                        dashboard.prediction.daysUntilNextPeriod <= 5 -> "Twilight calm before the shift — keep plans cozy and unhurried."
+                        else -> "Steady twilight rhythm — predictable care and quiet consistency shine."
+                    }
+                }
+                AnimatedContent(
+                    targetState = emotionalWeather,
+                    transitionSpec = { fadeIn(tween(260)) togetherWith fadeOut(tween(180)) },
+                    label = "emotional_weather"
+                ) { line ->
+                    Text(
+                        text = line,
+                        fontFamily = KalaDisplayFont,
+                        fontStyle = androidx.compose.ui.text.font.FontStyle.Italic,
+                        fontSize = 12.5.sp,
+                        lineHeight = 16.sp,
+                        color = KalaColors.LavenderMuted.copy(alpha = 0.92f),
+                        textAlign = TextAlign.Center,
+                        maxLines = 2,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 4.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                onAiSubmit("Write one short poetic line describing today's emotional weather for Cycle Day ${timeline.cycleDay} (${timeline.phase.title}) based on our recent history and context.")
+                            }
+                            .padding(vertical = 2.dp)
+                    )
+                }
+            }
         }
 
         // 4. Visual Quick-Glance: How She Might Feel (tap any emoji tile to expand!)

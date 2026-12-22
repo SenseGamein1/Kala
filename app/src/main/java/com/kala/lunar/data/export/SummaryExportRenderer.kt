@@ -38,8 +38,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 enum class SummaryTheme(val label: String) {
-    SOFT_PASTEL_DAWN("Soft Pastel Dawn"),
-    COSMIC_NIGHT("Cosmic Velvet")
+    SOFT_PASTEL_DAWN("Botanical Paper"),
+    COSMIC_NIGHT("Cosmic Almanac"),
+    CLINICAL_BRIEF("Clinical Brief")
 }
 
 data class SummaryExportOptions(
@@ -151,57 +152,135 @@ class SummaryExportRenderer @Inject constructor(
         options: SummaryExportOptions
     ) {
         val isDark = options.theme == SummaryTheme.COSMIC_NIGHT
+        val isClinical = options.theme == SummaryTheme.CLINICAL_BRIEF
 
-        // 1. Background luminous dawn gradient or cosmic velvet gradient
+        // 1. Background editorial canvas: Botanical Paper / Cosmic Almanac / Clinical Brief
         val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-        if (isDark) {
-            bgPaint.shader = LinearGradient(
-                0f, 0f, w, h,
-                intArrayOf(Color.parseColor("#0A0716"), Color.parseColor("#161030"), Color.parseColor("#0B0819")),
-                floatArrayOf(0f, 0.5f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, bgPaint)
-            val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(w * 0.5f, h * 0.16f, w * 0.7f, Color.argb(65, 233, 178, 168), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        when (options.theme) {
+            SummaryTheme.COSMIC_NIGHT -> {
+                bgPaint.shader = LinearGradient(
+                    0f, 0f, w, h,
+                    intArrayOf(Color.parseColor("#0A0716"), Color.parseColor("#161030"), Color.parseColor("#0B0819")),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, w, h, bgPaint)
+                val glow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(w * 0.5f, h * 0.16f, w * 0.7f, Color.argb(65, 233, 178, 168), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                }
+                canvas.drawRect(0f, 0f, w, h, glow)
+                // Hairline rose-gold Almanac border + delicate corner constellation dots
+                val frameP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.argb(85, 233, 178, 168)
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2f
+                }
+                canvas.drawRoundRect(RectF(28f, 28f, w - 28f, h - 28f), 28f, 28f, frameP)
+                val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(90, 245, 242, 250) }
+                listOf(100f to 130f, 940f to 170f, 845f to 285f, 195f to 240f, 965f to 870f, 92f to 1460f, 955f to 1640f).forEach { (sx, sy) ->
+                    canvas.drawCircle(sx, sy, 3.2f, starPaint)
+                }
             }
-            canvas.drawRect(0f, 0f, w, h, glow)
-            val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(72, 245, 242, 250) }
-            listOf(100f to 130f, 940f to 170f, 845f to 285f, 195f to 240f, 965f to 870f, 92f to 1460f, 955f to 1640f).forEach { (sx, sy) ->
-                canvas.drawCircle(sx, sy, 3.2f, starPaint)
+            SummaryTheme.CLINICAL_BRIEF -> {
+                bgPaint.color = Color.parseColor("#FFFFFF")
+                canvas.drawRect(0f, 0f, w, h, bgPaint)
+                val ruleP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = Color.parseColor("#CBD5E1")
+                    style = Paint.Style.STROKE
+                    strokeWidth = 2.5f
+                }
+                canvas.drawRect(28f, 28f, w - 28f, h - 28f, ruleP)
+                canvas.drawRect(0f, 0f, w, 18f, Paint().apply { color = Color.parseColor("#0F172A") })
             }
-        } else {
-            bgPaint.shader = LinearGradient(
-                0f, 0f, w * 0.85f, h,
-                intArrayOf(
-                    Color.parseColor("#FFF6E9"),
-                    Color.parseColor("#FBE8F0"),
-                    Color.parseColor("#EBE2F8")
-                ),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            canvas.drawRect(0f, 0f, w, h, bgPaint)
-            val peachGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                shader = RadialGradient(w * 0.18f, h * 0.12f, w * 0.65f, Color.argb(95, 255, 232, 200), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            SummaryTheme.SOFT_PASTEL_DAWN -> {
+                bgPaint.shader = LinearGradient(
+                    0f, 0f, w * 0.85f, h,
+                    intArrayOf(
+                        Color.parseColor("#FFF6E9"),
+                        Color.parseColor("#FBE8F0"),
+                        Color.parseColor("#EBE2F8")
+                    ),
+                    floatArrayOf(0f, 0.52f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, w, h, bgPaint)
+                val peachGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = RadialGradient(w * 0.18f, h * 0.12f, w * 0.65f, Color.argb(95, 255, 232, 200), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+                }
+                canvas.drawRect(0f, 0f, w, h, peachGlow)
             }
-            canvas.drawRect(0f, 0f, w, h, peachGlow)
         }
 
-        val textPrimary = if (isDark) Color.parseColor("#F6F2FB") else Color.parseColor("#3B1F37")
-        val textSecondary = if (isDark) Color.parseColor("#B4A9CD") else Color.parseColor("#6D5E6F")
-        val textRow = if (isDark) Color.parseColor("#EAE3F5") else Color.parseColor("#2A222D")
-        val cardFill = if (isDark) Color.parseColor("#1B1536") else Color.parseColor("#FFFFFF")
-        val cardShadow = if (isDark) Color.argb(65, 0, 0, 0) else Color.argb(24, 92, 62, 102)
-        val dividerColor = if (isDark) Color.parseColor("#2E2554") else Color.parseColor("#EAE4EC")
-        val sageFill = if (isDark) Color.parseColor("#182724") else Color.parseColor("#DFE6DF")
-        val moonHeroColor = if (isDark) Color.parseColor("#E9B2A8") else Color.parseColor("#DEC0D2")
-        val moonBadgeColor = if (isDark) Color.parseColor("#A795D6") else Color.parseColor("#CEC3E2")
-        val pillNeutralFill = if (isDark) Color.parseColor("#282049") else Color.parseColor("#F3ECEA")
-        val pillCurrentFill = if (isDark) Color.parseColor("#3A254B") else Color.parseColor("#F0E6F2")
-        val pillGapFill = if (isDark) Color.parseColor("#2F2748") else Color.parseColor("#F2EDF5")
-        val bulletDotColor = if (isDark) Color.parseColor("#E9B2A8") else Color.parseColor("#C7BAC6")
-        val heartColor = if (isDark) Color.parseColor("#6ED6A5") else Color.parseColor("#B8A5B4")
+        val textPrimary = when {
+            isDark -> Color.parseColor("#F6F2FB")
+            isClinical -> Color.parseColor("#0F172A")
+            else -> Color.parseColor("#3B1F37")
+        }
+        val textSecondary = when {
+            isDark -> Color.parseColor("#B4A9CD")
+            isClinical -> Color.parseColor("#475569")
+            else -> Color.parseColor("#6D5E6F")
+        }
+        val textRow = when {
+            isDark -> Color.parseColor("#EAE3F5")
+            isClinical -> Color.parseColor("#1E293B")
+            else -> Color.parseColor("#2A222D")
+        }
+        val cardFill = when {
+            isDark -> Color.parseColor("#1B1536")
+            isClinical -> Color.parseColor("#F8FAFC")
+            else -> Color.parseColor("#FFFFFF")
+        }
+        val cardShadow = when {
+            isDark -> Color.argb(65, 0, 0, 0)
+            isClinical -> Color.argb(12, 15, 23, 42)
+            else -> Color.argb(24, 92, 62, 102)
+        }
+        val dividerColor = when {
+            isDark -> Color.parseColor("#2E2554")
+            isClinical -> Color.parseColor("#CBD5E1")
+            else -> Color.parseColor("#EAE4EC")
+        }
+        val sageFill = when {
+            isDark -> Color.parseColor("#182724")
+            isClinical -> Color.parseColor("#F1F5F9")
+            else -> Color.parseColor("#DFE6DF")
+        }
+        val moonHeroColor = when {
+            isDark -> Color.parseColor("#E9B2A8")
+            isClinical -> Color.parseColor("#334155")
+            else -> Color.parseColor("#DEC0D2")
+        }
+        val moonBadgeColor = when {
+            isDark -> Color.parseColor("#A795D6")
+            isClinical -> Color.parseColor("#64748B")
+            else -> Color.parseColor("#CEC3E2")
+        }
+        val pillNeutralFill = when {
+            isDark -> Color.parseColor("#282049")
+            isClinical -> Color.parseColor("#E2E8F0")
+            else -> Color.parseColor("#F3ECEA")
+        }
+        val pillCurrentFill = when {
+            isDark -> Color.parseColor("#3A254B")
+            isClinical -> Color.parseColor("#E2E8F0")
+            else -> Color.parseColor("#F0E6F2")
+        }
+        val pillGapFill = when {
+            isDark -> Color.parseColor("#2F2748")
+            isClinical -> Color.parseColor("#F1F5F9")
+            else -> Color.parseColor("#F2EDF5")
+        }
+        val bulletDotColor = when {
+            isDark -> Color.parseColor("#E9B2A8")
+            isClinical -> Color.parseColor("#334155")
+            else -> Color.parseColor("#C7BAC6")
+        }
+        val heartColor = when {
+            isDark -> Color.parseColor("#6ED6A5")
+            isClinical -> Color.parseColor("#475569")
+            else -> Color.parseColor("#B8A5B4")
+        }
 
         val marginX = 64f
         val contentW = w - marginX * 2f
