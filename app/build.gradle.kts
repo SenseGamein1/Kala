@@ -55,6 +55,7 @@ android {
 
     buildTypes {
         debug {
+            applicationIdSuffix = ".debug"
             isMinifyEnabled = false
             versionNameSuffix = "-debug"
         }

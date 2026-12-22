@@ -32,18 +32,18 @@ class DemoSeeder @Inject constructor(
         cycleDao.deleteAll()
         dailyLogDao.deleteAll()
 
-        // Active cycle is on Day 3 (Menstrual) with an illustrative stress shift + unlogged gap
-        val c5Start = todayEpochDay - 2   // Current cycle: Day 3
-        val c4Start = c5Start - 33        // 33d (+4d)
-        val c3Start = c4Start - 68        // 68d unlogged gap (~33-35d each)
-        val c2Start = c3Start - 40        // 40d (+11d exam stress stretch)
-        val c1Start = c2Start - 29        // 29d baseline
+        // 100% fictional generic sample data (zero resemblance to any real person's history)
+        val c5Start = todayEpochDay - 2   // Active cycle: Day 3 (Menstrual)
+        val c4Start = c5Start - 31        // 31d
+        val c3Start = c4Start - 29        // 29d
+        val c2Start = c3Start - 30        // 30d
+        val c1Start = c2Start - 28        // 28d baseline
 
         val cycles = listOf(
-            CycleEntity(startEpochDay = c1Start, bleedEndEpochDay = c1Start + 4, notes = "Baseline rhythm"),
-            CycleEntity(startEpochDay = c2Start, bleedEndEpochDay = c2Start + 4, stressAdjusted = true, notes = "Mock exam sprint week"),
-            CycleEntity(startEpochDay = c3Start, bleedEndEpochDay = c3Start + 4, notes = "Returned after unlogged month"),
-            CycleEntity(startEpochDay = c4Start, bleedEndEpochDay = c4Start + 4, stressAdjusted = true, notes = "Late nights + study stress"),
+            CycleEntity(startEpochDay = c1Start, bleedEndEpochDay = c1Start + 3, notes = "Steady baseline cycle"),
+            CycleEntity(startEpochDay = c2Start, bleedEndEpochDay = c2Start + 4, stressAdjusted = true, notes = "Travel week shift"),
+            CycleEntity(startEpochDay = c3Start, bleedEndEpochDay = c3Start + 3, notes = "Calm routine cycle"),
+            CycleEntity(startEpochDay = c4Start, bleedEndEpochDay = c4Start + 4, stressAdjusted = true, notes = "Busy project sprint"),
             CycleEntity(startEpochDay = c5Start, bleedEndEpochDay = null, notes = "Current cycle")
         )
         cycleDao.insertAll(cycles)
@@ -54,91 +54,91 @@ class DemoSeeder @Inject constructor(
         logs += DailyLogEntity(
             epochDay = c5Start - 1,
             flow = FlowIntensity.SPOTTING.name,
-            crampIntensity = 4,
+            crampIntensity = 3,
             crampLocation = "Lower abdomen",
             moodTagsCsv = "Tender,Tired",
             energyLevel = 2,
-            stressLevel = 3,
-            sleepHours = 6.5f,
-            hydrationCups = 5,
+            stressLevel = 2,
+            sleepHours = 7.0f,
+            hydrationCups = 6,
             isPreBleedSpotting = true,
-            notes = "Pre-bleed cramps & faint spotting before Day 1"
+            notes = "Mild evening ache before Day 1"
         )
 
         // Active cycle Day 1..3
         logs += DailyLogEntity(
             epochDay = c5Start,
             flow = FlowIntensity.MEDIUM.name,
-            clotSize = ClotSize.SMALL.name,
-            clotCount = 1,
-            crampIntensity = 6,
-            crampLocation = "Lower abdomen & lower back",
+            clotSize = ClotSize.NONE.name,
+            clotCount = 0,
+            crampIntensity = 5,
+            crampLocation = "Lower abdomen",
             moodTagsCsv = "Tender,Quiet",
             energyLevel = 2,
-            stressLevel = 3,
-            sleepHours = 6.5f,
-            hydrationCups = 6,
-            notes = "Flow started evening; warm heating pad helped"
+            stressLevel = 2,
+            sleepHours = 7.5f,
+            hydrationCups = 7,
+            notes = "Warm compress & chamomile tea helped"
         )
         logs += DailyLogEntity(
             epochDay = c5Start + 1,
             flow = FlowIntensity.HEAVY.name,
             clotSize = ClotSize.SMALL.name,
-            clotCount = 2,
-            crampIntensity = 5,
-            crampLocation = "Lower abdomen",
+            clotCount = 1,
+            crampIntensity = 4,
+            crampLocation = "Lower back",
             moodTagsCsv = "Calm,Tired",
-            energyLevel = 2,
+            energyLevel = 3,
             stressLevel = 2,
-            sleepHours = 7.5f,
-            hydrationCups = 7,
+            sleepHours = 8.0f,
+            hydrationCups = 8,
             didGentleMovement = true,
-            notes = "Ginger tulsi tea + light stretching"
+            notes = "Short evening walk & stretching"
         )
         logs += DailyLogEntity(
             epochDay = todayEpochDay,
             flow = FlowIntensity.MEDIUM.name,
             clotSize = ClotSize.NONE.name,
             clotCount = 0,
-            crampIntensity = 3,
-            crampLocation = "Mild lower ache",
+            crampIntensity = 2,
+            crampLocation = "Mild",
             moodTagsCsv = "Calm,Warm",
             energyLevel = 3,
             stressLevel = 2,
             sleepHours = 8.0f,
-            hydrationCups = 6,
+            hydrationCups = 7,
             didGentleMovement = true,
-            notes = "Feeling steadier today after good rest"
+            notes = "Feeling steady today after restful sleep"
         )
 
-        // Previous cycle high-stress logs (so correlation & phase-pattern insights light up meaningfully)
+        // Previous cycle illustrative logs
         logs += DailyLogEntity(
             epochDay = c4Start + 9,
-            moodTagsCsv = "Focused,Anxious",
-            energyLevel = 3,
-            stressLevel = 5,
-            sleepHours = 5.5f,
-            hydrationCups = 5,
-            notes = "Heavy study schedule week"
+            moodTagsCsv = "Focused,Upbeat",
+            energyLevel = 4,
+            stressLevel = 4,
+            sleepHours = 6.5f,
+            hydrationCups = 6,
+            notes = "Busy week at the studio"
         )
         logs += DailyLogEntity(
             epochDay = c4Start + 11,
-            moodTagsCsv = "Overwhelmed",
-            energyLevel = 2,
+            moodTagsCsv = "Tired",
+            energyLevel = 3,
             stressLevel = 4,
-            sleepHours = 6.0f,
-            hydrationCups = 4,
-            notes = "Long indoor desk hours"
+            sleepHours = 6.5f,
+            hydrationCups = 5,
+            notes = "Late evening deadline"
         )
         logs += DailyLogEntity(
-            epochDay = c4Start + 17,
+            epochDay = c4Start + 16,
             moodTagsCsv = "Warm,Upbeat",
             energyLevel = 5,
             stressLevel = 1,
             sleepHours = 8.0f,
             hydrationCups = 8,
             didGentleMovement = true,
-            notes = "Great energy around mid-cycle"
+            notes = "Peak mid-cycle energy & outdoor walk"
         )
         logs += DailyLogEntity(
             epochDay = c4Start + 26,
@@ -148,7 +148,7 @@ class DemoSeeder @Inject constructor(
             stressLevel = 3,
             sleepHours = 7.0f,
             hydrationCups = 6,
-            notes = "Late luteal sensitivity"
+            notes = "Late luteal wind-down"
         )
 
         dailyLogDao.insertAll(logs)
@@ -159,22 +159,22 @@ class DemoSeeder @Inject constructor(
                     mode = AppMode.COMPANION,
                     distance = CompanionDistance.IN_PERSON,
                     baselineCycleLength = 29,
-                    baselineBleedLength = 5,
-                    exactAge = 18,
-                    weightKg = 52f,
-                    heightCm = 160,
-                    ageRange = "18",
+                    baselineBleedLength = 4,
+                    exactAge = 24,
+                    weightKg = 58f,
+                    heightCm = 165,
+                    ageRange = "24",
                     lengthensUnderStress = true,
-                    lifestyleNotes = "Preparing for competitive exams, long indoor study hours, late evening reading",
-                    comfortFoodsAndDrinks = "Ginger tulsi tea, warm dark chocolate, moong khichdi",
-                    calmingHabits = "Warm heating pad, quiet hand-holding, soft lo-fi rain sounds",
-                    thingsToAvoid = "Rushed debates, cold iced drinks, skipping dinner",
-                    preferredAffectionStyle = "Calm reassurance, unhurried hugs, gentle forehead kiss",
-                    rawContextStory = "18 years old, 52 kg, preparing for competitive exams with long indoor study hours, cycles lengthen under exam stress (like Class 11), loves ginger tea & dark chocolate.",
-                    aiContextSummary = "Age 18 FIGO range (21–38d) • stress-adaptive upper window (+2–4d) & 1.7L hydration goal calibrated.",
-                    cityName = "Bengaluru",
-                    latitude = 12.9716,
-                    longitude = 77.5946,
+                    lifestyleNotes = "Design studio schedule, enjoys morning walks and evening reading",
+                    comfortFoodsAndDrinks = "Chamomile tea, warm soup, dark chocolate",
+                    calmingHabits = "Warm heating pad, soft music, unhurried evening walk",
+                    thingsToAvoid = "Skipped meals, iced drinks on Day 1, rushed mornings",
+                    preferredAffectionStyle = "Thoughtful check-ins, warm hugs, calm company",
+                    rawContextStory = "24 years old, works in a creative studio, enjoys morning walks, chamomile tea, and calm evenings.",
+                    aiContextSummary = "Age 24 FIGO range (21–38d) • stress-adaptive window (+2–3d) & 1.9L hydration target.",
+                    cityName = "Pune",
+                    latitude = 18.5204,
+                    longitude = 73.8567,
                     timeZoneOffsetHours = 5.5
                 )
             )
